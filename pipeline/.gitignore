@@ -1,0 +1,5 @@
+config.json
+data/*.db
+data/.token_cache.json
+__pycache__/
+*.pyc

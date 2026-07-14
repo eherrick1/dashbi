@@ -1,0 +1,86 @@
+"""Turn raw source payloads into normalized fact rows."""
+
+def _num(v):
+    try:
+        if v is None or v == "": return 0.0
+        return float(str(v).replace(",", ""))
+    except (TypeError, ValueError):
+        return 0.0
+
+def _s(v):
+    return "" if v is None else str(v).strip()
+
+# --- ProfitSword ----------------------------------------------------------
+def financial_rows(records, scenario, source="profitsword"):
+    """ProfitSword monthly-extended records -> fact_financial dicts.
+    Payload has NO scenario field; we stamp it from which dataset_id was pulled
+    (actual=-3, budget=2, forecast=1)."""
+    out = []
+    for r in records:
+        out.append({
+            "site_tag": _s(r.get("siteTag")), "site_name": r.get("siteName",""),
+            "item_tag": r.get("itemTag",""), "description": r.get("description",""),
+            "account_number": _s(r.get("accountNumber")), "stat_account": _s(r.get("statAccount")),
+            "year": int(r.get("year",0) or 0), "month": int(r.get("month",0) or 0),
+            "scenario": scenario, "stat": _num(r.get("stat")), "amt": _num(r.get("amt")),
+            "source": source,
+        })
+    return out
+
+# --- Hotel Effectiveness --------------------------------------------------
+# HE returns XML; the parser lowercases every key, so we match on lowercase
+# field names from the API docs.
+def he_labor_rows(records):
+    out = []
+    for r in records:
+        out.append({
+            "he_location_id": _s(r.get("locationid")), "hotel_name": _s(r.get("hotelname")),
+            "date": _s(r.get("date")), "datatype_code": _s(r.get("datatypecode")),
+            "datatype_name": _s(r.get("datatypename")), "eeid1": _s(r.get("eeid1")),
+            "employee_name": _s(r.get("eename1")), "division": _s(r.get("division")),
+            "dept": _s(r.get("dept")), "position_name": _s(r.get("positionname")),
+            "position_code": _s(r.get("positioncode")), "category": _s(r.get("category")),
+            "contractor_ind": _s(r.get("contractorind")), "salaried_ind": _s(r.get("salariedind")),
+            "plan_type": _s(r.get("plantype")), "plan_name": _s(r.get("planname")),
+            "hours": _num(r.get("hours")), "wages": _num(r.get("wages")),
+        })
+    return out
+
+def he_revenue_rows(records):
+    out = []
+    for r in records:
+        out.append({
+            "he_location_id": _s(r.get("hotelid")), "hotel_name": _s(r.get("hotelname")),
+            "date": _s(r.get("date")), "data_type": _s(r.get("datatype")),
+            "variable_type": _s(r.get("variabletype")), "variable_id": _s(r.get("variableid")),
+            "variable_name": _s(r.get("variablename")), "value": _num(r.get("value")),
+            "last_modified": _s(r.get("lastdatemodified")),
+        })
+    return out
+
+def he_cleans_rows(records):
+    out = []
+    for r in records:
+        out.append({
+            "he_location_id": _s(r.get("locationid")), "hotel_name": _s(r.get("hotelname")),
+            "date": _s(r.get("date")), "eeid1": _s(r.get("eeid1")),
+            "employee_name": _s(r.get("eename1")), "var_id": _s(r.get("varid")),
+            "var_name": _s(r.get("otheevar_name")), "cleans": _num(r.get("cleans")),
+        })
+    return out
+
+def he_employee_rows(records):
+    out = []
+    for r in records:
+        out.append({
+            "he_location_id": _s(r.get("locationid")), "hotel_name": _s(r.get("hotelname")),
+            "eeid1": _s(r.get("eeid1")), "eeid2": _s(r.get("eeid2")), "card1": _s(r.get("card1")),
+            "firstname": _s(r.get("firstname")), "lastname": _s(r.get("lastname")),
+            "hiredate": _s(r.get("hiredate")), "termdate": _s(r.get("termdate")),
+            "home_division": _s(r.get("homedivision")), "home_dept": _s(r.get("homedept")),
+            "home_position": _s(r.get("homeposition")), "home_position_code": _s(r.get("homepositioncode")),
+            "contractor_ind": _s(r.get("contractorind")), "salaried_ind": _s(r.get("salariedind")),
+            "base_rate": _num(r.get("baserate")), "status_name": _s(r.get("eep_status_name")),
+            "modified_on": _s(r.get("modifiedon")),
+        })
+    return out

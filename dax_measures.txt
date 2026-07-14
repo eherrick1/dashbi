@@ -1,0 +1,424 @@
+MasterData | Selected Amt
+
+SUM(MasterData[amt])
+
+----
+MasterData | Occ Rooms Act (no comp)
+
+CALCULATE(
+    SUMX( MasterData, VALUE( MasterData[stat] ) ),
+    KEEPFILTERS( LOWER( MasterData[itemTag] ) = "rf0001" ),   -- occupied rooms w/ comp & house use
+    KEEPFILTERS( LOWER( MasterData[Scenario] ) = "actual" ),-- only Forecast
+    REMOVEFILTERS( MasterData[description] )                   -- ignore description slicer
+)
+
+----
+MasterData | Budget $
+
+CALCULATE(
+    SUMX( MasterData, VALUE( MasterData[amt] ) ),
+    KEEPFILTERS( LOWER( MasterData[Scenario] ) = "budget" )
+)
+
+----
+MasterData | Budget CPOR
+
+DIVIDE( [Budget $], [Occ Rooms Budget] )
+
+----
+MasterData | Act/Frcst $
+
+CALCULATE(
+    SUMX( MasterData, VALUE( MasterData[amt] ) ),
+    KEEPFILTERS( LOWER( MasterData[Scenario] ) = "forecast" )
+)
+
+----
+MasterData | Act/Frcst CPOR
+
+DIVIDE( [Act/Frcst $], [Occ Rooms Act (no comp)] )
+
+----
+MasterData | Variance $
+
+[Act/Frcst $] - [Budget $]
+
+----
+MasterData | Variance CPOR
+
+[Act/Frcst CPOR] - [Budget CPOR]
+----
+MasterData | Actuals
+
+CALCULATE( 
+    SUM( MasterData[stat] ), 
+    MasterData[Scenario] = "forecast")
+----
+MasterData | Budget
+
+CALCULATE(
+    SUM( MasterData[stat]),
+    MasterData[Scenario] = "Budget"
+)
+----
+MasterData | Forecast
+
+(CALCULATE(
+    SUM( MasterData[stat]),
+    MasterData[Scenario] = "Forecast"
+))
+----
+MasterData | Total Money
+SUM( MasterData[amt] )
+----
+MasterData | Total Revenue
+
+CALCULATE( 
+    [Total Money], 
+    MasterData[itemTag] = "TOTOPRV"  -- Replace with your actual tag for Total Revenue
+)
+----
+MasterData | Total GOP
+
+CALCULATE( 
+    [Total Money], 
+    MasterData[itemTag] = "TOTGOP"  -- Replace with your actual tag for GOP
+)
+----
+MasterData | GOP Margin %
+
+DIVIDE( [Total GOP], [Total Revenue], 0 )
+----
+MasterData | Actual TTL Revenue
+CALCULATE( 
+    [Total Revenue], 
+    MasterData[Scenario] = "forecast")
+----
+MasterData | Budget TTL Revenue
+CALCULATE( [Total Revenue], MasterData[Scenario] = "Budget" )
+----
+MasterData | Revenue Performance %
+DIVIDE( [Actual TTL Revenue], [Budget TTL Revenue], 0 )
+----
+MasterData | Actual GOP
+CALCULATE( [Total GOP], MasterData[Scenario] = "forecast" )
+----
+MasterData | GOP Act / Budget %
+DIVIDE( [Actual GOP], [Budget GOP], 0 )
+----
+MasterData | Budget GOP
+CALCULATE( [Total GOP], MasterData[Scenario] = "Budget" )
+----
+MasterData | GOP Var Rel %
+
+VAR _Diff = [Actual GOP] - [Budget GOP]
+VAR _AbsBudget = ABS( [Budget GOP] )
+RETURN
+    DIVIDE( _Diff, _AbsBudget, 0 )
+----
+MasterData | Budgeted GOP %
+
+DIVIDE( [Budget GOP] , [Budget TTL Revenue], 0)
+----
+MasterData | Act GOP %
+
+DIVIDE( [Actual GOP] , [Actual TTL Revenue], 0)
+----
+MasterData | GOP Act/Budg Var %
+[Act GOP %] - [Budgeted GOP %]
+----
+MasterData | Actual GOP % LY
+
+CALCULATE(
+    [Act GOP %],
+    
+    REMOVEFILTERS( MasterData[year] ), 
+    
+    MasterData[year] = MAX( MasterData[year] ) - 1 
+)
+----
+MasterData | LY GOP Var %
+[Act GOP %] - [Actual GOP % LY]
+----
+MasterData | TTL Revenue Var Act/Budg %
+
+    DIVIDE( [Actual TTL Revenue] ,
+     [Budget TTL Revenue] , 0
+    )
+----
+MasterData | LY Actual TTL Revenue
+CALCULATE
+( [Total Revenue], 
+MasterData[Scenario] = "Actual", 
+REMOVEFILTERS( MasterData[year]),
+MasterData[year] = MAX(MasterData[year])-1)
+----
+MasterData | TTL Rev Var Act/LY %
+
+DIVIDE( [Actual TTL Revenue], [LY Actual TTL Revenue] ,0)
+----
+MasterData | % of GOP Achieved v Budget ADJ
+
+DIVIDE( [Act GOP %], [Budgeted GOP %], 0)
+----
+MasterData | GOP % LY
+
+CALCULATE(
+    [Act GOP %],
+    
+    REMOVEFILTERS( MasterData[year] ), 
+    
+    MasterData[year] = MAX( MasterData[year] ) - 1 )
+----
+MasterData | % GOP vs LY
+
+DIVIDE( [Act GOP %], [GOP % LY],0)
+----
+MasterData | % of GOP Achieved v Budget
+
+DIVIDE( [Actual GOP], [Budget GOP], 0)
+----
+MasterData | Avg RevPAR Index Chg
+AVERAGE('MasterData'[Str112025.RevPAR Index % Chg])
+----
+MasterData | Avg RevPAR Index
+AVERAGE('MasterData'[Str112025.RevPAR Index])
+----
+MasterData | ITR Total Score
+AVERAGE(MasterData[GSS.Primary Metric - Intent to Recommend (Property)])
+----
+MasterData | Total ITR
+
+CALCULATE( 
+    AVERAGE( 
+    MasterData[GSS.] = "Primary Metric - Intent to Recommend (Property)"
+))
+----
+MasterData | Total ITR Bench
+
+CALCULATE( 
+    AVERAGE('MasterData'[GSS.benchmark Amount]), 
+    MasterData[GSS.description] = "Primary Metric - Intent to Recommend (Property)"
+)
+----
+MasterData | ITR Act vs Bench
+
+DIVIDE( [Total ITR], [Total ITR Bench] , 0)
+----
+MasterData | Total Stay Score
+AVERAGE(MasterData[GSS.Stay Score])
+----
+MasterData | Total Stay Score Bench
+
+CALCULATE( 
+    AVERAGE('MasterData'[GSS.benchmark Amount]), 
+    MasterData[GSS.description] = "Stay Score"
+)
+----
+MasterData | Stay Score Act Vs Bench
+
+DIVIDE( 
+    [Total Stay Score]
+    , [Total Stay Score Bench], 0)
+----
+MasterData | Flow Through %
+DIVIDE( [GOP Dif] , [Rev Dif], 0)
+----
+MasterData | GOP Dif
+[Actual GOP] - [Budget GOP]
+----
+MasterData | Rev Dif
+[Actual TTL Revenue] - [Budget TTL Revenue]
+----
+MasterData | Flow Through Achieved
+
+VAR RevVar = [Actual TTL Revenue] - [Budget TTL Revenue]
+VAR GOPVar = [Actual GOP] - [Budget GOP]
+VAR FlowCalc = DIVIDE(GOPVar, RevVar, 0)
+VAR TargetFlow = 0.50 -- Set your target % here (e.g., 50%)
+
+RETURN
+SWITCH( TRUE(),
+    -- SCENARIO 1: Revenue is Flat (close to zero variance)
+    -- If Rev is flat, we just want to see if GOP didn't drop.
+    ABS(RevVar) < 100, IF(GOPVar >= 0, "YES", "NO"),
+
+    -- SCENARIO 2: Positive Revenue (We made extra money)
+    -- We want the Flow % to be HIGHER than the target (banking profit).
+    RevVar > 0, IF(FlowCalc >= TargetFlow, "YES", "NO"),
+
+    -- SCENARIO 3: Negative Revenue (We missed budget)
+    -- We want the Flow % to be LOWER than the target (mitigating loss).
+    -- Example: If Rev is down $100, and target is 50%, we don't want to lose more than $50 GOP.
+    RevVar < 0, IF(FlowCalc <= TargetFlow, "YES", "NO"),
+
+    "NO" -- Default fallback
+)
+----
+MasterData | GOP Efficiency
+
+VAR RevVar = [Actual TTL Revenue] - [Budget TTL Revenue]
+VAR GOPVar = [Actual GOP] - [Budget GOP]
+VAR RawFlow = DIVIDE(GOPVar, RevVar, 0)
+
+RETURN
+SWITCH( TRUE(),
+    -- SCENARIO 1: Flat Revenue (Variance is negligible, e.g., < $100)
+    -- We return BLANK() or 0 because flow is mathematically undefined/irrelevant here.
+    ABS(RevVar) < 100, BLANK(),
+
+    -- SCENARIO 2: Positive Revenue
+    -- Use standard Flow calculation.
+    RevVar > 0, RawFlow,
+
+    -- SCENARIO 3: Negative Revenue
+    -- Use "Flex" calculation (1 - Flow). This flips the math so a high score is good.
+    RevVar < 0, 1 - RawFlow
+)
+
+----
+MasterData | Overall Score
+
+    INT([TTL Revenue Var Act/Budg %]>= 1) + INT([TTL Rev Var Act/LY %]>=1) + INT([% of GOP Achieved v Budget ADJ]>=1) + INT([% GOP vs LY]>=1) + INT([Rooms LABOR CPOR vs Budget (Index)]>=.001)  + INT([Rooms LABOR CPOR vs LY (Index)]>=.001) + INT([GOP Efficiency]>=.5) + INT([Avg RevPAR Index]>=1) + INT([Avg RevPAR Index Chg]>=.001) + INT([ITR Total Score]>=70) + INT([Total Stay Score]>=80) 
+----
+MasterData | Rooms CPOR
+
+DIVIDE( [Total Room Expense (Actual)], [Occ Rooms Act (no comp)],0 )
+
+----
+MasterData | Total Room Expense (Actual)
+
+CALCULATE(
+    SUM( MasterData[amt] ),                 // Much faster than SUMX + VALUE
+    KEEPFILTERS( MasterData[itemTag] = "TOTRMEX" ), 
+    KEEPFILTERS( MasterData[Scenario] = "actual" ), // Ensures you get reality
+    REMOVEFILTERS( MasterData[description] )
+)
+----
+MasterData | Budgeted Total Room Expense
+
+CALCULATE(
+    SUM( MasterData[amt] ),                 // Much faster than SUMX + VALUE
+    KEEPFILTERS( MasterData[itemTag] = "TOTRMEX" ), 
+    KEEPFILTERS( MasterData[Scenario] = "budget" ), // Ensures you get reality
+    REMOVEFILTERS( MasterData[description] )
+)
+----
+MasterData | Rooms CPOR Budget
+
+DIVIDE( [Budgeted Total Room Expense], [Occ Rooms Budget],0 )
+
+----
+MasterData | Occ Rooms Budget
+
+CALCULATE(
+    SUMX( MasterData, VALUE( MasterData[stat] ) ),
+    KEEPFILTERS( LOWER( MasterData[itemTag] ) = "rf0001" ),   -- occupied rooms w/ comp & house use
+    KEEPFILTERS( LOWER( MasterData[Scenario] ) = "budget" ),-- only Forecast
+    REMOVEFILTERS( MasterData[description] )                   -- ignore description slicer
+)
+
+----
+MasterData | Rooms CPOR vs Budget
+
+    DIVIDE([Rooms CPOR Budget], [Rooms CPOR], 0)
+----
+MasterData | Total Room Expense LABOR (Actual)
+
+CALCULATE(
+    SUM( MasterData[amt] ),                 // Much faster than SUMX + VALUE
+    KEEPFILTERS( MasterData[itemTag] = "TOTRMPY" ), 
+    KEEPFILTERS( MasterData[Scenario] = "actual" ), // Ensures you get reality
+    REMOVEFILTERS( MasterData[description] )
+)
+----
+MasterData | Total Room Expense LABOR (budget)
+
+CALCULATE(
+    SUM( MasterData[amt] ),                 // Much faster than SUMX + VALUE
+    KEEPFILTERS( MasterData[itemTag] = "TOTRMPY" ), 
+    KEEPFILTERS( MasterData[Scenario] = "budget" ), // Ensures you get reality
+    REMOVEFILTERS( MasterData[description] )
+)
+----
+MasterData | Rooms LABOR CPOR vs Budget (Index)
+
+VAR Budget = [Rooms Labor CPOR Budget]
+VAR Actual = [Rooms Labor CPOR]
+RETURN
+IF(
+    Budget = 0,
+    BLANK(),
+    DIVIDE(Budget, Actual, BLANK())
+)
+----
+MasterData | Total Room Expense LABOR LY (Actual)
+
+CALCULATE(
+    SUM( MasterData[amt] ),                 // Much faster than SUMX + VALUE
+    KEEPFILTERS( MasterData[itemTag] = "TOTRMPY" ), 
+    KEEPFILTERS( MasterData[Scenario] = "actual" ), // Ensures you get reality
+    REMOVEFILTERS( MasterData[description] ),
+    REMOVEFILTERS(MasterData[year]), MasterData[year]=MAX (MasterData[year])-1
+)
+----
+MasterData | Rooms LABOR CPOR vs LY (Index)
+
+VAR LY = [Rooms Labor CPOR LY]
+VAR Actual = [Rooms Labor CPOR]
+RETURN
+IF(
+    LY = 0,
+    BLANK(),
+    DIVIDE(LY, Actual, BLANK())
+)
+----
+MasterData | Rooms Labor CPOR
+
+DIVIDE( [Total Room Expense LABOR (Actual)], [Occ Rooms Act (no comp)],0 )
+
+----
+MasterData | Rooms Labor CPOR Budget
+
+DIVIDE( [Total Room Expense LABOR (budget)], [Occ Rooms Budget],0 )
+
+----
+MasterData | Rooms Labor CPOR LY
+
+CALCULATE([Rooms Labor CPOR], REMOVEFILTERS( MasterData[year] ), MasterData[year] = MAX( MasterData[year] ) - 1 )
+
+----
+MasterData | Rooms LABOR CPOR vs Budget $
+
+   [Rooms Labor CPOR Budget] - [Rooms Labor CPOR]
+----
+MasterData | Rooms LABOR CPOR vs LY $
+
+    [Rooms Labor CPOR LY] - [Rooms Labor CPOR]
+----
+MasterData | GOP Flex % (Budget)
+
+VAR RevVar = [Actual TTL Revenue] - [Budget TTL Revenue]
+VAR GOPVar = [Actual GOP] - [Budget GOP]
+
+VAR RevBase = [Budget TTL Revenue]
+VAR MinRevVar = MAX(1000, RevBase * 0.01)
+
+RETURN
+SWITCH(
+    TRUE(),
+    ABS(RevVar) < MinRevVar, BLANK(),
+    RevVar >= 0, BLANK(),
+    DIVIDE(GOPVar, RevVar, BLANK())   -- Note: both negative usually, result often positive
+)
+
+----
+MasterData | GOP LY
+
+CALCULATE(
+    [Actual GOP],
+    
+    REMOVEFILTERS( MasterData[year] ), 
+    
+    MasterData[year] = MAX( MasterData[year] ) - 1 )
+----

@@ -1,0 +1,6 @@
+# Secrets and local state (pipeline/.gitignore repeats these for safety)
+pipeline/config.json
+pipeline/data/
+__pycache__/
+*.pyc
+.pytest_cache/

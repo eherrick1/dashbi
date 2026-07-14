@@ -1,0 +1,41 @@
+{
+  "profitsword": {
+    "base_url": "https://investments.profitsword.net",
+    "username": "REPLACE_ME",
+    "password": "REPLACE_ME",
+    "endpoints": {
+      "token": "/api/token",
+      "monthly_extended": "/api/monthlyextended",
+      "daily_extended": "/api/dailyextended",
+      "sites": "/api/sites",
+      "datasets": "/api/datasets"
+    },
+    "token_response_field": "access_token",
+    "scenarios": [
+      {"name": "actual",   "dataset_id": -3},
+      {"name": "budget",   "dataset_id": 2},
+      {"name": "forecast", "dataset_id": 1}
+    ],
+    "default_site_group": "all",
+    "scorecard_item_list_id": null,
+    "scorecard_item_tags": ["RF0001", "TOTOPRV", "TOTGOP", "TOTRMEX", "TOTRMPY"]
+  },
+
+  "hotel_effectiveness": {
+    "base_url": "PASTE_FROM_API_VIEWER",
+    "username": "REPLACE_ME",
+    "password": "REPLACE_ME",
+    "revenue_bearer_token": "",
+    "endpoints": {
+      "labor": "/GetLabor",
+      "employees": "/GetEmployees",
+      "cleans": "/GetCleans",
+      "revenue": "/GetRevenue"
+    },
+    "max_days_per_request": 25,
+    "record_element": null,
+    "hotels": [
+      {"he_location_id": "104609", "site_tag": "079", "name": "WIN - Courtyard Winston-Salem"}
+    ]
+  }
+}
