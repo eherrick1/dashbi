@@ -94,6 +94,39 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(1, body["meta"]["count"])
         self.assertEqual(2025, body["meta"]["year"])
 
+    def test_daily_pulse_returns_actual_forecast_and_budget_contract(self):
+        day = "2026-07-14"
+        for scenario, occupied, revenue in (
+            ("actual", 80, 8000),
+            ("budget", 70, 7000),
+            ("forecast", 75, 7875),
+        ):
+            storage.replace_room_daily("079", day, day, scenario, [{
+                "site_tag": "079", "site_name": "Test Hotel", "date": day,
+                "scenario": scenario, "available_rooms": 100,
+                "occupied_rooms": occupied, "rooms_revenue": revenue,
+                "source_as_of": "Jul 15 2026 12:19PM", "source": "test",
+            }])
+
+        response = self.client.get(
+            "/api/v1/daily?start=2026-07-14&end=2026-07-14"
+        )
+        self.assertEqual(200, response.status_code)
+        body = response.get_json()
+        self.assertEqual("actual_minus_comparison", body["meta"]["variance_semantics"])
+        self.assertEqual("prior_day_snapshot", body["meta"]["forecast_baseline"])
+        self.assertEqual("ratio", body["meta"]["occupancy_unit"])
+        self.assertEqual(1, body["meta"]["count"])
+        row = body["data"][0]
+        self.assertAlmostEqual(.80, row["actual_occupancy"])
+        self.assertAlmostEqual(5, row["occupied_rooms_vs_forecast"])
+        self.assertAlmostEqual(1000, row["rooms_revenue_vs_budget"])
+
+        too_wide = self.client.get(
+            "/api/v1/daily?start=2026-07-01&end=2026-08-01"
+        )
+        self.assertEqual(400, too_wide.status_code)
+
     def test_outlook_returns_values_percentages_and_freshness_policy(self):
         rows = []
         for scenario, revenue, gop in (

@@ -7,11 +7,23 @@ noted in each and in `BACKLOG.md`.
 
 ## Current checkpoint: fixed work order, July 15, 2026
 
-### Live coordination checkpoint: FIX-PACK complete
+### Live coordination checkpoint: DAILY-PULSE backend complete, frontend next
 
-FIX-PACK is complete as of July 15, 2026. All 43 tests pass, and a synthetic browser
-check verified the missing-budget and negative-budget GOP Outlook cases. The next
-required package is DAILY-PULSE backend. Claim it in BACKLOG before editing.
+FIX-PACK is complete in local commit `d61d2dd`. DAILY-PULSE backend is complete and
+its shared-file lock is released. DAILY-PULSE frontend is next in the fixed work
+order and must be claimed in BACKLOG before edits begin.
+
+The live contract is confirmed. Use
+`/PS-Handlers/api/DataPortalv3/DailyExtended` with ISO `BD` and `ED`, `dataSetID`, and
+one `siteTag`. RMAVL stat is available rooms, RF0001 stat is occupied rooms, and
+TOTRMRV amt is rooms revenue. Actual, budget, and forecast all returned the same flat
+shape. `fact_room_daily`, scenario-window ingest, `query.daily_pulse`, and
+`/api/v1/daily` are implemented. A July 14 live pull holds 33 complete rows for 11
+active hotels times three scenarios. Forecast rows use the prior-day `AsOfDate`
+snapshot, differ from actual for all 11 hotels, and preserve the operating comparison
+before ProfitSword actualizes the date. Query and API coverage and all derived math
+reconciled exactly. Python compilation and all 48 tests pass. The frontend should use
+the API values directly and must not recalculate ratios or variances in JavaScript.
 
 A pre-existing `.env.example` change adds empty STR password placeholders. It contains
 no secrets and is intentionally kept separate from FIX-PACK history.
@@ -40,12 +52,12 @@ State as of July 15, 2026:
 - Hotel Effectiveness API access carries an added fee that the owner declined. Do not
   scrape the MFA login. Check ProfitSword RevSync or Labor Sync first, then scheduled
   HE report exports. Ticket 844973 matters only if paid API access is reconsidered.
-- 43 tests pass: `python -m pytest -q` from pipeline/.
+- 48 tests pass: `python -m pytest -q` from pipeline/.
 - STR passwords live in pipeline/.env; never commit .env, config.json, the
   database, star files, or transcripts (already gitignored).
 
-FIX-PACK is complete. Work the remaining BACKLOG order exactly: DAILY-PULSE backend,
-then DAILY-PULSE frontend, then HOTEL-WORKSPACE, then CPOR-EXPLORER UI, then
+FIX-PACK and DAILY-PULSE backend are complete. Work the remaining BACKLOG order
+exactly: DAILY-PULSE frontend, then HOTEL-WORKSPACE, then CPOR-EXPLORER UI, then
 STR-WEEKLY-TAB (only if its blocker cleared), then SCHEDULER, then HOSTING.
 Read docs/DASHBOARD_WORKSHOP.md "Owner direction 2026-07-15" before any UI
 work; it defines the cadence-based structure (daily pulse, weekly market,

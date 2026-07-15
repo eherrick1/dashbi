@@ -66,6 +66,90 @@ def scorecard_history(year, hotel_id=None):
         con.close()
 
 
+def _ratio(numerator, denominator):
+    if numerator is None or denominator in (None, 0):
+        return None
+    return numerator / denominator
+
+
+def _difference(current, comparison):
+    if current is None or comparison is None:
+        return None
+    return current - comparison
+
+
+def daily_pulse(start, end, hotel_id=None):
+    """Return active hotel-day room results versus forecast and budget."""
+    sql = """
+        SELECT h.hotel_id, h.name AS hotel_name,
+               h.profitsword_site_tag AS site_tag, d.date,
+               MAX(CASE WHEN d.scenario = 'actual'
+                   THEN d.available_rooms END) AS actual_available_rooms,
+               MAX(CASE WHEN d.scenario = 'budget'
+                   THEN d.available_rooms END) AS budget_available_rooms,
+               MAX(CASE WHEN d.scenario = 'forecast'
+                   THEN d.available_rooms END) AS forecast_available_rooms,
+               MAX(CASE WHEN d.scenario = 'actual'
+                   THEN d.occupied_rooms END) AS actual_occupied_rooms,
+               MAX(CASE WHEN d.scenario = 'budget'
+                   THEN d.occupied_rooms END) AS budget_occupied_rooms,
+               MAX(CASE WHEN d.scenario = 'forecast'
+                   THEN d.occupied_rooms END) AS forecast_occupied_rooms,
+               MAX(CASE WHEN d.scenario = 'actual'
+                   THEN d.rooms_revenue END) AS actual_rooms_revenue,
+               MAX(CASE WHEN d.scenario = 'budget'
+                   THEN d.rooms_revenue END) AS budget_rooms_revenue,
+               MAX(CASE WHEN d.scenario = 'forecast'
+                   THEN d.rooms_revenue END) AS forecast_rooms_revenue,
+               MAX(CASE WHEN d.scenario = 'actual'
+                   THEN d.source_as_of END) AS actual_source_as_of,
+               MAX(CASE WHEN d.scenario = 'budget'
+                   THEN d.source_as_of END) AS budget_source_as_of,
+               MAX(CASE WHEN d.scenario = 'forecast'
+                   THEN d.source_as_of END) AS forecast_source_as_of
+        FROM fact_room_daily AS d
+        JOIN dim_hotel AS h ON h.hotel_id = d.hotel_id
+        WHERE h.is_active = 1 AND d.date BETWEEN ? AND ?
+    """
+    params = [start, end]
+    if hotel_id is not None:
+        sql += " AND h.hotel_id = ?"
+        params.append(hotel_id)
+    sql += """
+        GROUP BY h.hotel_id, h.name, h.profitsword_site_tag, d.date
+        ORDER BY d.date, h.name, h.hotel_id
+    """
+
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        rows = []
+        for source in con.execute(sql, params).fetchall():
+            row = dict(source)
+            for scenario in ("actual", "budget", "forecast"):
+                occupied = row[f"{scenario}_occupied_rooms"]
+                available = row[f"{scenario}_available_rooms"]
+                revenue = row[f"{scenario}_rooms_revenue"]
+                row[f"{scenario}_occupancy"] = _ratio(occupied, available)
+                row[f"{scenario}_adr"] = _ratio(revenue, occupied)
+                row[f"{scenario}_revpar"] = _ratio(revenue, available)
+            for metric in (
+                "available_rooms", "occupied_rooms", "rooms_revenue",
+                "occupancy", "adr", "revpar",
+            ):
+                actual = row[f"actual_{metric}"]
+                row[f"{metric}_vs_forecast"] = _difference(
+                    actual, row[f"forecast_{metric}"]
+                )
+                row[f"{metric}_vs_budget"] = _difference(
+                    actual, row[f"budget_{metric}"]
+                )
+            rows.append(row)
+        return rows
+    finally:
+        con.close()
+
+
 def hotels():
     """Return hotels available to scorecard consumers."""
     con = storage.connect(read_only=True)

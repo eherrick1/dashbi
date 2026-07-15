@@ -16,6 +16,7 @@ def adapter_config():
             "monthly_extended": "/PS-Handlers/api/DataPortalv3/MonthlyExtended",
             "gss": "/PS-Handlers/api/DataPortalv3/GSS",
             "sales_pace_rooms": "/PS-Handlers/api/DataPortalv3/SalesPaceRooms",
+            "daily_extended": "/PS-Handlers/api/DataPortalv3/DailyExtended",
         },
         "token_response_field": "access_token",
         "default_site_group": "all",
@@ -151,6 +152,48 @@ class ProfitSwordRequestTest(unittest.TestCase):
         self.assertEqual(2, rows[0]["source_record_count"])
         self.assertNotIn("booking_name", rows[0])
         self.assertNotIn("account_name", rows[0])
+
+    def test_daily_pull_uses_verified_window_contract(self):
+        response = mock.Mock(ok=True, status_code=200)
+        response.json.return_value = [{"siteTag": "079"}]
+        adapter = profitsword.ProfitSword(adapter_config())
+        with mock.patch.object(adapter, "token", return_value="secret-token"), \
+                mock.patch("requests.get", return_value=response) as get:
+            records = adapter.pull_daily(
+                "2026-07-14", "2026-07-14", 1, "079",
+                as_of_date="2026-07-13",
+            )
+
+        self.assertEqual([{"siteTag": "079"}], records)
+        _, kwargs = get.call_args
+        self.assertEqual({
+            "BD": "2026-07-14", "ED": "2026-07-14", "dataSetID": 1,
+            "siteTag": "079", "includeTotals": "Y", "includeZeroes": "N",
+            "access_token": "secret-token", "AsOfDate": "2026-07-13",
+        }, kwargs["params"])
+
+    def test_daily_normalization_uses_three_base_tags(self):
+        adapter = profitsword.ProfitSword(adapter_config())
+        common = {
+            "siteTag": "079", "siteName": "Test Hotel",
+            "date": "2026-07-14T00:00:00", "asOfDate": "Jul 15 2026 12:19PM",
+        }
+        rows = adapter.normalize_daily([
+            {**common, "itemTag": "RMAVL", "stat": 124, "amt": 0},
+            {**common, "itemTag": "RF0001", "stat": 100, "amt": 12000},
+            {**common, "itemTag": "TOTRMRV", "stat": 100, "amt": 12000},
+            {**common, "itemTag": "IGNORED", "stat": 999, "amt": 999},
+        ], "actual")
+
+        self.assertEqual(1, len(rows))
+        self.assertEqual({
+            "site_tag": "079", "site_name": "Test Hotel",
+            "date": "2026-07-14", "scenario": "actual",
+            "available_rooms": 124.0, "occupied_rooms": 100.0,
+            "rooms_revenue": 12000.0,
+            "source_as_of": "Jul 15 2026 12:19PM",
+            "source": "profitsword_daily",
+        }, rows[0])
 
 
 if __name__ == "__main__":

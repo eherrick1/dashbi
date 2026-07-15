@@ -8,6 +8,14 @@ def _num(v):
     except (TypeError, ValueError):
         return 0.0
 
+def _optional_num(v):
+    if v is None or v == "":
+        return None
+    try:
+        return float(str(v).replace(",", ""))
+    except (TypeError, ValueError):
+        return None
+
 def _s(v):
     return "" if v is None else str(v).strip()
 
@@ -80,6 +88,49 @@ def sales_pace_rows(records, source="profitsword_sales_pace"):
         grouped[key]["room_nights"] += _num(record.get("qty"))
         grouped[key]["room_revenue"] += _num(record.get("amt"))
         grouped[key]["source_record_count"] += 1
+    return list(grouped.values())
+
+
+def daily_room_rows(records, scenario, source="profitsword_daily"):
+    """Collapse DailyExtended item-tag records to one room-stat row per site-day."""
+    scenario = _s(scenario).lower()
+    if scenario not in {"actual", "budget", "forecast"}:
+        raise ValueError(f"Invalid daily room scenario: {scenario}")
+    tag_fields = {
+        "RMAVL": ("available_rooms", "stat"),
+        "RF0001": ("occupied_rooms", "stat"),
+        "TOTRMRV": ("rooms_revenue", "amt"),
+    }
+    grouped = {}
+    for record in records:
+        item_tag = _s(record.get("itemTag")).upper()
+        if item_tag not in tag_fields:
+            continue
+        raw_date = _s(record.get("date"))
+        try:
+            date = datetime.datetime.fromisoformat(
+                raw_date.replace("Z", "+00:00")
+            ).date().isoformat()
+        except ValueError as exc:
+            raise ValueError(f"Invalid DailyExtended date: {raw_date}") from exc
+        site_tag = _s(record.get("siteTag"))
+        key = (site_tag, date)
+        if key not in grouped:
+            grouped[key] = {
+                "site_tag": site_tag,
+                "site_name": _s(record.get("siteName")),
+                "date": date,
+                "scenario": scenario,
+                "available_rooms": None,
+                "occupied_rooms": None,
+                "rooms_revenue": None,
+                "source_as_of": _s(record.get("asOfDate")),
+                "source": source,
+            }
+        field, value_field = tag_fields[item_tag]
+        grouped[key][field] = _optional_num(record.get(value_field))
+        if not grouped[key]["source_as_of"]:
+            grouped[key]["source_as_of"] = _s(record.get("asOfDate"))
     return list(grouped.values())
 
 # --- Hotel Effectiveness --------------------------------------------------

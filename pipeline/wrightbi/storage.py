@@ -89,6 +89,19 @@ CREATE TABLE IF NOT EXISTS sales_pace_load (
 CREATE INDEX IF NOT EXISTS ix_pace_load_snapshot
     ON sales_pace_load(as_of_date, start_date, end_date);
 
+-- ProfitSword DailyExtended room statistics. Grain: site + date + scenario.
+-- Occupancy, ADR, and RevPAR are derived in the query layer from these base facts.
+CREATE TABLE IF NOT EXISTS fact_room_daily (
+    hotel_id INTEGER, site_tag TEXT, date TEXT,
+    scenario TEXT NOT NULL CHECK(scenario IN ('actual', 'budget', 'forecast')),
+    available_rooms REAL, occupied_rooms REAL, rooms_revenue REAL,
+    source_as_of TEXT,
+    source TEXT DEFAULT 'profitsword_daily', loaded_at TEXT,
+    PRIMARY KEY (site_tag, date, scenario)
+);
+CREATE INDEX IF NOT EXISTS ix_room_daily_date ON fact_room_daily(date, scenario);
+CREATE INDEX IF NOT EXISTS ix_room_daily_hotel ON fact_room_daily(hotel_id, date);
+
 -- Hotel Effectiveness employee dimension. Grain: location + eeid1.
 CREATE TABLE IF NOT EXISTS dim_employee (
     hotel_id INTEGER, he_location_id TEXT, eeid1 TEXT, eeid2 TEXT, card1 TEXT,
@@ -374,16 +387,58 @@ def replace_sales_pace(site_tag, as_of_date, start, end, rows):
         con.close()
 
 
-def profitsword_sites():
+def replace_room_daily(site_tag, start, end, scenario, rows):
+    """Replace one site's complete DailyExtended scenario window."""
+    scenario = str(scenario).strip().lower()
+    if scenario not in {"actual", "budget", "forecast"}:
+        raise ValueError(f"Invalid daily room scenario: {scenario}")
+    con = connect(); now = _now()
+    try:
+        con.execute("""
+            DELETE FROM fact_room_daily
+            WHERE site_tag = ? AND scenario = ? AND date BETWEEN ? AND ?
+        """, (site_tag, scenario, start, end))
+        n = 0
+        for row in rows:
+            if row["site_tag"] != site_tag or row["scenario"] != scenario:
+                raise ValueError("daily room row does not match replacement slice")
+            if not start <= row["date"] <= end:
+                raise ValueError("daily room row falls outside replacement window")
+            hotel_id = ensure_hotel(con, row["site_tag"], row["site_name"])
+            con.execute("""
+                INSERT INTO fact_room_daily
+                  (hotel_id, site_tag, date, scenario,
+                   available_rooms, occupied_rooms, rooms_revenue,
+                   source_as_of, source, loaded_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?)
+            """, (
+                hotel_id, row["site_tag"], row["date"], row["scenario"],
+                row["available_rooms"], row["occupied_rooms"],
+                row["rooms_revenue"], row["source_as_of"], row["source"], now,
+            ))
+            n += 1
+        con.commit()
+        return n
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
+def profitsword_sites(active_only=False):
     """Return financial hotels for site-by-site source calls."""
     con = connect(read_only=True)
     try:
-        return con.execute("""
+        sql = """
             SELECT profitsword_site_tag, name
             FROM dim_hotel
             WHERE profitsword_site_tag IS NOT NULL
-            ORDER BY profitsword_site_tag
-        """).fetchall()
+        """
+        if active_only:
+            sql += " AND is_active = 1"
+        sql += " ORDER BY profitsword_site_tag"
+        return con.execute(sql).fetchall()
     finally:
         con.close()
 
@@ -578,6 +633,7 @@ def counts():
     for t in ("dim_hotel","dim_employee","reporting_period_status",
               "forecast_freshness",
               "fact_financial","fact_guest_score","fact_sales_pace",
+              "fact_room_daily",
               "sales_pace_load",
               "fact_labor","fact_revenue","fact_cleans","fact_market",
               "raw_pull"):

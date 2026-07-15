@@ -53,6 +53,7 @@ is what lets sources, storage, and presentation be worked on independently.
 | `fact_guest_score` | ProfitSword GSS | site + year + month + metric | that 4-tuple (upsert) |
 | `fact_sales_pace` | ProfitSword SalesPaceRooms | site + as-of date + stay date + status | that 4-tuple; booking details are aggregated before storage |
 | `sales_pace_load` | pipeline control | site + as-of date + requested stay window | records complete snapshot coverage, including zero-row responses |
+| `fact_room_daily` | ProfitSword DailyExtended | site + date + scenario | that 3-tuple; scenario-scoped window replace |
 | `dim_employee` | HE GetEmployees | location + employee | `he_location_id` + `eeid1` (upsert) |
 | `fact_labor` | HE GetLabor | shift/day detail | window-replace by location + date |
 | `fact_revenue` | HE GetRevenue | location + date + variable | window-replace |
@@ -97,6 +98,14 @@ later, reimplement `connect()` and the few SQLite-specific clauses; the shape ho
   sales-manager identity. Active on-the-books totals include only Definite and
   Tentative statuses. Cancelled, Lost Business, Prospect, and Turned Down remain
   available as status aggregates for future funnel analysis.
+- `DailyExtended` uses `/PS-Handlers/api/DataPortalv3/DailyExtended` with ISO `BD`
+  and `ED`, one `siteTag`, and the same scenario `dataSetID` values as monthly data.
+  It returns the flat item-tag shape plus `date` and `asOfDate`. `fact_room_daily`
+  stores RMAVL stat as available rooms, RF0001 stat as occupied rooms, and TOTRMRV
+  amt as rooms revenue. Occupancy, ADR, and RevPAR are derived downstream. Actual
+  and budget use current pulls. Forecast uses a separate call for each stay date with
+  `AsOfDate` set to the prior day, preserving the operating forecast that existed
+  before the stay date actualized.
 
 ## Source: Hotel Effectiveness (labor, revenue, cleans, employees)
 
@@ -225,6 +234,13 @@ open-forecast basis independently for each selected month. Multi-month CPOR is a
 `SUM(selected cost) / SUM(occupied rooms)` across the full range. Budget and prior-year
 actual use the same weighted rule. A total item must stand alone because combining it
 with another item can count component costs twice.
+
+`GET /api/v1/daily` accepts an inclusive ISO `start` and `end` window of at most 31
+days plus an optional hotel. It returns active hotel-day actual, primary forecast,
+and budget room inputs; derived occupancy ratios, ADR, and RevPAR; and
+actual-minus-forecast and actual-minus-budget variances. All ratio and rate math lives
+in `query.py`, not the browser. The forecast comparison is the DailyExtended snapshot
+as of the day before each stay date, not the current forecast after actualization.
 
 ## Web dashboard
 

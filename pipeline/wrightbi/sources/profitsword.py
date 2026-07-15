@@ -168,6 +168,44 @@ class ProfitSword(Source):
     def normalize_sales_pace(self, records):
         return normalize.sales_pace_rows(records)
 
+    def pull_daily(self, start, end, dataset_id, site_tag, as_of_date=None,
+                   include_totals="Y", include_zeros="N"):
+        """Pull DailyExtended item-tag rows for one site and date window."""
+        import requests
+        url = self.base + self.ep.get(
+            "daily_extended", "/PS-Handlers/api/DataPortalv3/DailyExtended"
+        )
+        token = self.token()
+        params = {
+            "BD": start, "ED": end, "dataSetID": dataset_id,
+            "siteTag": site_tag, "includeTotals": include_totals,
+            "includeZeroes": include_zeros, "access_token": token,
+        }
+        if as_of_date:
+            params["AsOfDate"] = as_of_date
+        resp = requests.get(
+            url, params=params,
+            headers={"Authorization": f"Bearer {token}"}, timeout=120
+        )
+        if resp.status_code == 401:
+            token = self.token(force=True)
+            params["access_token"] = token
+            resp = requests.get(
+                url, params=params,
+                headers={"Authorization": f"Bearer {token}"}, timeout=120
+            )
+        if not resp.ok:
+            raise RuntimeError(
+                f"ProfitSword daily pull failed with HTTP {resp.status_code}."
+            )
+        data = resp.json()
+        if not isinstance(data, list):
+            raise RuntimeError("ProfitSword daily response was not a record list.")
+        return data
+
+    def normalize_daily(self, records, scenario):
+        return normalize.daily_room_rows(records, scenario)
+
     def scenarios(self):
         """[(name, dataset_id), ...] from config."""
         return [(s["name"], s["dataset_id"]) for s in self.cfg.get("scenarios", [])]

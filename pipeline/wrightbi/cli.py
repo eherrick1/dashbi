@@ -5,6 +5,7 @@ ProfitSword:
   python -m wrightbi.cli ingest-sample ../sample.data/response.json --scenario actual
   python -m wrightbi.cli ingest-profitsword --year 2025 --begin-month 1 --end-month 12
   python -m wrightbi.cli ingest-profitsword-gss --year 2025
+  python -m wrightbi.cli ingest-profitsword-daily --start 2026-07-14 --end 2026-07-14
 
 Hotel Effectiveness (live requires API access + base URL from API Viewer):
   python -m wrightbi.cli ingest-he-labor    --location 104609 --start 2026-06-01 --end 2026-06-30
@@ -126,6 +127,92 @@ def cmd_ingest_pace_sample(a):
         "file": a.path, "start": start, "end": end, "as_of": as_of,
     }, len(records))
     print(f"Ingested {total} private pace aggregates from {a.path}.")
+    print("Counts:", storage.counts())
+
+
+def cmd_ingest_profitsword_daily(a):
+    from .sources.profitsword import ProfitSword
+    start, end = map(_iso_date, (a.start, a.end))
+    if start > end:
+        raise SystemExit("--start must not be after --end")
+    if (datetime.date.fromisoformat(end) -
+            datetime.date.fromisoformat(start)).days > 30:
+        raise SystemExit("Daily ingest windows cannot exceed 31 days")
+    ps = ProfitSword(); storage.init_db()
+    scenarios = ps.scenarios()
+    if a.scenarios:
+        wanted = {name.strip() for name in a.scenarios.split(",") if name.strip()}
+        scenarios = [(name, dataset_id) for name, dataset_id in scenarios
+                     if name in wanted]
+    if not scenarios:
+        raise SystemExit("No matching ProfitSword scenarios were selected.")
+    sites = ([(a.site_tag, "")] if a.site_tag
+             else storage.profitsword_sites(active_only=True))
+    if not sites:
+        raise SystemExit("No active ProfitSword sites are loaded.")
+    start_date = datetime.date.fromisoformat(start)
+    end_date = datetime.date.fromisoformat(end)
+    stay_dates = [
+        start_date + datetime.timedelta(days=offset)
+        for offset in range((end_date - start_date).days + 1)
+    ]
+
+    total_raw = total_rows = 0
+    for site_tag, _ in sites:
+        for scenario, dataset_id in scenarios:
+            records = []
+            if scenario == "forecast":
+                for stay_date in stay_dates:
+                    stay = stay_date.isoformat()
+                    as_of = (stay_date - datetime.timedelta(days=1)).isoformat()
+                    batch = ps.pull_daily(
+                        stay, stay, dataset_id, site_tag, as_of_date=as_of
+                    )
+                    records.extend(batch)
+                    storage.log_pull("profitsword_daily", "DailyExtended", {
+                        "site_tag": site_tag, "start": stay, "end": stay,
+                        "dataset_id": dataset_id, "scenario": scenario,
+                        "as_of_date": as_of,
+                    }, len(batch))
+            else:
+                records = ps.pull_daily(start, end, dataset_id, site_tag)
+                storage.log_pull("profitsword_daily", "DailyExtended", {
+                    "site_tag": site_tag, "start": start, "end": end,
+                    "dataset_id": dataset_id, "scenario": scenario,
+                }, len(records))
+            rows = ps.normalize_daily(records, scenario)
+            count = storage.replace_room_daily(
+                site_tag, start, end, scenario, rows
+            )
+            print(
+                f"  {site_tag} {scenario:9} raw={len(records)} daily={count}"
+            )
+            total_raw += len(records); total_rows += count
+    print(
+        f"Done. {total_raw} item-tag rows became {total_rows} hotel-day scenarios."
+    )
+    print("Counts:", storage.counts())
+
+
+def cmd_ingest_daily_sample(a):
+    from .normalize import daily_room_rows
+    with open(a.path, encoding="utf-8") as file:
+        records = json.load(file)
+    rows = daily_room_rows(records, a.scenario)
+    if not rows:
+        raise SystemExit("Daily sample contains no room-stat item tags.")
+    storage.init_db(); total = 0
+    start = min(row["date"] for row in rows)
+    end = max(row["date"] for row in rows)
+    for site_tag in sorted({row["site_tag"] for row in rows}):
+        site_rows = [row for row in rows if row["site_tag"] == site_tag]
+        total += storage.replace_room_daily(
+            site_tag, start, end, a.scenario, site_rows
+        )
+    storage.log_pull("profitsword_daily", "sample:DailyExtended", {
+        "file": a.path, "start": start, "end": end, "scenario": a.scenario,
+    }, len(records))
+    print(f"Ingested {total} hotel-day scenario rows from {a.path}.")
     print("Counts:", storage.counts())
 
 
@@ -360,6 +447,20 @@ def main(argv=None):
     s.add_argument("--end", required=True)
     s.add_argument("--as-of", required=True)
     s.set_defaults(fn=cmd_ingest_pace_sample)
+
+    s = sub.add_parser("ingest-profitsword-daily")
+    s.add_argument("--start", required=True)
+    s.add_argument("--end", required=True)
+    s.add_argument("--site-tag", default=None)
+    s.add_argument("--scenarios", default=None,
+                   help="Comma-separated subset of actual,budget,forecast")
+    s.set_defaults(fn=cmd_ingest_profitsword_daily)
+
+    s = sub.add_parser("ingest-daily-sample")
+    s.add_argument("path")
+    s.add_argument("--scenario", choices=["actual", "budget", "forecast"],
+                   default="actual")
+    s.set_defaults(fn=cmd_ingest_daily_sample)
 
     def add_loc_window(sp, window=True):
         sp.add_argument("--location", default=None, help="HE 6-digit id; omit to loop config hotels")

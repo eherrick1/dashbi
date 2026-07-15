@@ -93,8 +93,8 @@ See DEVLOG 2026-07-14.
 
 **Remaining work order (owner decision 2026-07-15 evening, do these in sequence, no picking):**
 
-1. DAILY-PULSE backend (confirm daily_extended contract, daily fact table, ingest)
-2. DAILY-PULSE frontend (last-night view, becomes the landing page)
+1. DAILY-PULSE backend (DONE 2026-07-15)
+2. DAILY-PULSE frontend (next: last-night view, becomes the landing page)
 3. HOTEL-WORKSPACE (fold Outlook default-landing work into the new tab structure)
 4. CPOR-EXPLORER (UI only; backend is done)
 5. STR-WEEKLY-TAB (blocked until the revenue manager's tool arrives; design follows it)
@@ -105,7 +105,7 @@ HE-ACCESS stays externally blocked. CONTEXT-NOTES and MCP-LAYER are stage two.
 Any dashboard redesign beyond these packages is an owner workshop discussion,
 not an agent task.
 
-### DAILY-PULSE - Last-night rooms performance view - TODO (do next)
+### DAILY-PULSE - Last-night rooms performance view - TODO (frontend next; backend complete 2026-07-15)
 - **Goal:** answer the owner's daily question: rooms sold last night, at what
   rate, versus forecast and budget. See docs/DASHBOARD_WORKSHOP.md "Owner
   direction 2026-07-15".
@@ -115,6 +115,11 @@ not an agent task.
   ingest CLI with window-replace idempotency, and a query/API contract for per
   hotel-day rooms, occupancy, ADR, RevPAR, and revenue with forecast and budget
   variances.
+- **Backend checkpoint:** contract, fact table, live/offline ingest, query, and API
+  are built. The July 14 live pull loaded 33 complete rows: 11 active hotels times
+  actual, budget, and forecast. Forecast rows use each stay date's prior-day
+  `AsOfDate` snapshot and differ from actual at all 11 hotels. Query and API math
+  reconcile exactly, Python compilation passes, and the full suite passes 48 tests.
 - **Frontend scope:** a Daily tab that opens on last night across all active
   hotels, allows a trailing-days view, and drills into the day-by-day month grid
   for one hotel. This becomes the landing page.

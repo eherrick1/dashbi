@@ -24,6 +24,15 @@ def financial_row(year, scenario, tag, amt=None, stat=None, site_tag="079", mont
     }
 
 
+def daily_row(scenario, available, occupied, revenue, date="2026-07-14"):
+    return {
+        "site_tag": "079", "site_name": "Test Hotel 079", "date": date,
+        "scenario": scenario, "available_rooms": available,
+        "occupied_rooms": occupied, "rooms_revenue": revenue,
+        "source_as_of": "Jul 15 2026 12:19PM", "source": "test_daily",
+    }
+
+
 class ScorecardQueryTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -190,6 +199,39 @@ class ScorecardQueryTest(unittest.TestCase):
         ]
         self.assertEqual([6, 7], sorted({row["month"] for row in rows}))
         self.assertEqual(1, len(selects))
+
+    def test_daily_pulse_math_and_scenario_window_replacement(self):
+        day = "2026-07-14"
+        for row in (
+            daily_row("actual", 100, 80, 8000),
+            daily_row("budget", 100, 70, 7000),
+            daily_row("forecast", 100, 75, 7875),
+        ):
+            storage.replace_room_daily(
+                "079", day, day, row["scenario"], [row]
+            )
+
+        result = query.daily_pulse(day, day)
+        self.assertEqual(1, len(result))
+        row = result[0]
+        self.assertAlmostEqual(.80, row["actual_occupancy"])
+        self.assertAlmostEqual(100, row["actual_adr"])
+        self.assertAlmostEqual(80, row["actual_revpar"])
+        self.assertAlmostEqual(5, row["occupied_rooms_vs_forecast"])
+        self.assertAlmostEqual(.05, row["occupancy_vs_forecast"])
+        self.assertAlmostEqual(-5, row["adr_vs_forecast"])
+        self.assertAlmostEqual(1.25, row["revpar_vs_forecast"])
+        self.assertAlmostEqual(1000, row["rooms_revenue_vs_budget"])
+
+        corrected = daily_row("actual", 100, 82, 8200)
+        storage.replace_room_daily("079", day, day, "actual", [corrected])
+        refreshed = query.daily_pulse(day, day)[0]
+        self.assertEqual(82, refreshed["actual_occupied_rooms"])
+        self.assertEqual(70, refreshed["budget_occupied_rooms"])
+        con = storage.connect(read_only=True)
+        count = con.execute("SELECT COUNT(*) FROM fact_room_daily").fetchone()[0]
+        con.close()
+        self.assertEqual(3, count)
 
     def test_cpor_catalog_and_weighted_multi_month_range(self):
         rows = []

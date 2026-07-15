@@ -5,6 +5,97 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ---
 
+## 2026-07-15 (DAILY-PULSE backend complete)
+
+### Daily room contract released for frontend work
+- Completed the DailyExtended source adapter, `fact_room_daily`, live and offline
+  ingest commands, query contract, and `/api/v1/daily`. The API returns base room
+  facts, derived occupancy, ADR, and RevPAR, plus actual-minus-forecast and
+  actual-minus-budget variances for active hotels and windows up to 31 days.
+- Corrected elapsed-date forecast semantics after live verification. Forecast ingest
+  requests each stay date with `AsOfDate` set to the prior day, while actual and
+  budget use current window pulls. This preserves the operating forecast instead of
+  comparing actual with a forecast that ProfitSword has already actualized.
+- Replaced the July 14 forecast slice in the live store. The final fact holds 33 rows,
+  11 per scenario; all 11 forecast room and revenue values differ from actual, and
+  source as-of is July 13. API and query math reconcile exactly with the stored bases.
+- Added adapter, normalization, storage idempotency, CLI request-shape, query-math,
+  and API tests. Python compilation and all 48 tests pass. The backend lock is
+  released; DAILY-PULSE frontend is next in the fixed work order.
+
+## 2026-07-15 (DAILY-PULSE forecast-baseline correction)
+
+### Historical DailyExtended forecast snapshots confirmed
+- A current primary-forecast pull for elapsed July 14 exactly matched actual occupied
+  rooms and revenue at all 11 hotels, so it cannot serve as the operating forecast
+  comparison after the day actualizes.
+- DailyExtended accepts `AsOfDate`. Requesting July 14 with AsOfDate July 13 returned
+  a distinct forecast and echoed the requested snapshot date. Both ISO and US date
+  forms worked; the pipeline will use ISO.
+- Forecast ingest is being corrected to request each stay date as of the prior day.
+  The fact grain can retain that selected operating baseline without adding a second
+  forecast-history dimension. Actual and budget pulls remain current window calls.
+- The 33-row live load is structurally valid, but its 11 forecast rows will be
+  replaced with prior-day snapshots before backend completion.
+
+## 2026-07-15 (DAILY-PULSE live data checkpoint)
+
+### One-day active portfolio load reconciled
+- Loaded July 14, 2026 from DailyExtended for all 11 active hotels and all three
+  scenarios. 4,145 source item-tag records normalized to 33 `fact_room_daily` rows,
+  exactly 11 actual, 11 budget, and 11 forecast.
+- Coverage has no null available-room, occupied-room, or rooms-revenue inputs, no
+  duplicate natural keys, and no inactive hotels. `query.daily_pulse` and the live
+  `/api/v1/daily` contract each return 11 hotel rows.
+- Recomputed occupancy, ADR, and RevPAR from the stored bases for every scenario and
+  reconciled the query output with zero numeric delta. Variance semantics are
+  confirmed as actual minus comparison.
+- The live store is now ready for the future Daily Pulse frontend. Remaining backend
+  work is the full suite, final docs/status, and an isolated commit.
+
+## 2026-07-15 (DAILY-PULSE backend implementation checkpoint)
+
+### Daily fact, ingest, query, and API built
+- Added `fact_room_daily` at site, date, and scenario grain with scenario-scoped
+  window replacement. Base facts are available rooms, occupied rooms, rooms revenue,
+  and the source as-of text. Active-hotel selection excludes stored inactive sites.
+- Added DailyExtended live and offline normalization plus
+  `ingest-profitsword-daily` and `ingest-daily-sample`. Live ingest uses the same
+  actual, budget, and forecast dataset IDs as monthly financials.
+- Added `query.daily_pulse` and `/api/v1/daily` for inclusive windows up to 31 days.
+  The query derives occupancy, ADR, RevPAR, and actual-minus-forecast/budget
+  variances; the browser will not recalculate them.
+- Added adapter-contract, normalization, idempotency, query-math, and API tests.
+  Python compilation and all 39 focused ProfitSword/query/API tests pass.
+- No live fact rows have been written yet. Next is the one-day 11-hotel portfolio
+  ingest, coverage and arithmetic reconciliation, then the full suite.
+
+## 2026-07-15 (DAILY-PULSE live contract checkpoint)
+
+### ProfitSword DailyExtended verified against the tenant
+- The old local-config route `/api/dailyextended` returns 404. The verified route is
+  `/PS-Handlers/api/DataPortalv3/DailyExtended`, matching config.example.json.
+- Required window parameters are `BD` and `ED` as ISO dates, plus `dataSetID` and one
+  `siteTag`. Actual, budget, and forecast each returned a flat record list for a
+  one-day live test. Records carry siteTag, siteName, itemTag, description, date,
+  stat, amt, and asOfDate plus the account fields.
+- Daily rooms normalization needs only three source tags: RMAVL stat is available
+  rooms, RF0001 stat is occupied rooms, and TOTRMRV amt is rooms revenue. Occupancy,
+  ADR, and RevPAR should be derived from those base values in the query layer.
+- Corrected the ignored local config endpoint. No live fact data was written during
+  contract discovery. The next checkpoint is schema, normalization, and idempotent
+  scenario-window storage.
+
+## 2026-07-15 (DAILY-PULSE backend in progress)
+
+### Daily data contract claimed by /root
+- Claimed the backend half of DAILY-PULSE after completing FIX-PACK in commit
+  `d61d2dd`. The backend scope is the live `daily_extended` contract, normalized
+  day-grain storage, idempotent scenario ingest, query/API output, and tests.
+- Other agents should not edit the daily adapter, storage, CLI, query, API, or related
+  tests while this backlog lock is active. The front-end half remains later in the
+  fixed work order.
+
 ## 2026-07-15 (FIX-PACK complete)
 
 ### Dashboard defects cleared before feature work

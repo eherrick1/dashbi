@@ -137,6 +137,29 @@ def create_app(test_config=None):
             },
         })
 
+    @app.get("/api/v1/daily")
+    def daily_pulse():
+        start = _date_arg("start", required=True)
+        end = _date_arg("end", required=True)
+        if start > end:
+            raise ValueError("Query parameter start must not be after end")
+        if (datetime.date.fromisoformat(end) -
+                datetime.date.fromisoformat(start)).days > 30:
+            raise ValueError("Daily query windows cannot exceed 31 days")
+        hotel_id = _integer_arg("hotel_id", minimum=1)
+        rows = query.daily_pulse(start, end, hotel_id)
+        return jsonify({
+            "data": rows,
+            "meta": {
+                "count": len(rows), "start": start, "end": end,
+                "hotel_id": hotel_id,
+                "occupancy_unit": "ratio",
+                "currency": "USD",
+                "variance_semantics": "actual_minus_comparison",
+                "forecast_baseline": "prior_day_snapshot",
+            },
+        })
+
     @app.get("/api/v1/outlook")
     def outlook():
         year = _integer_arg("year", required=True, minimum=2000, maximum=2100)

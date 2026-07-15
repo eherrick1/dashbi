@@ -51,6 +51,10 @@ python -m wrightbi.cli set-active-hotels --site-tags '049,026,034,057,041,028,04
 python -m wrightbi.cli ingest-profitsword-pace --start 2026-07-14 --end 2027-01-31 --as-of 2026-07-14
 # Offline validation with a saved SalesPaceRooms response
 python -m wrightbi.cli ingest-pace-sample pace.json --start 2026-07-14 --end 2027-01-31 --as-of 2026-07-14
+# Live daily room statistics for every active property and all three scenarios
+python -m wrightbi.cli ingest-profitsword-daily --start 2026-07-14 --end 2026-07-14
+# Offline daily validation from a saved DailyExtended response
+python -m wrightbi.cli ingest-daily-sample daily.json --scenario actual
 # Rebuild the versioned SQL views, then query one scorecard period as JSON
 python -m wrightbi.cli create-views
 # Accounting control: certify all loaded months through a closed period
@@ -107,7 +111,8 @@ production dashboard. For local design work only, set `WRIGHTBI_MOCKUPS=1` in th
 Flask process environment before starting the server, then open `/mockups`.
 
 Endpoints are `GET /healthz`, `GET /api/v1/hotels`, `GET /api/v1/periods`,
-`GET /api/v1/outlook`, `GET /api/v1/cpor/items`,
+`GET /api/v1/daily?start=2026-07-14&end=2026-07-14`, `GET /api/v1/outlook`,
+`GET /api/v1/cpor/items`,
 `GET /api/v1/cpor?year=2026&start_month=7&end_month=9&item_tag=TOTRMEX`, and
 `GET /api/v1/scorecard?year=2025&month=1&hotel_id=1`. The trend uses
 `GET /api/v1/scorecard/history?year=2025&hotel_id=1`. `hotel_id` is optional. Set
@@ -121,6 +126,14 @@ The live endpoint is `SalesPaceRooms` with exact parameters `BD`, `ED`, `AsOfDat
 and `siteTag`. It does not accept `siteGroup`, so portfolio ingest loops sites. The
 pipeline stores only daily status aggregates and explicit coverage, never booking or
 account identity. On-the-books totals mean Definite plus Tentative.
+
+Daily Pulse data uses ProfitSword `DailyExtended` with ISO `BD` and `ED`, one site,
+and the actual, budget, or forecast dataset ID. The normalized fact stores only
+available rooms, occupied rooms, and rooms revenue. The read API derives occupancy,
+ADR, RevPAR, and actual-minus-forecast/budget variances for windows up to 31 days.
+Actual and budget are current window pulls. Forecast ingest makes one request per stay
+date with `AsOfDate` set to the prior day, so elapsed dates compare with the operating
+forecast that existed before actualization.
 
 ## How scenarios work (important)
 
