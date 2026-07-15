@@ -1,8 +1,11 @@
 import argparse
+import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from wrightbi import cli
+from wrightbi import cli, storage
 
 
 class DailyCliTest(unittest.TestCase):
@@ -20,7 +23,9 @@ class DailyCliTest(unittest.TestCase):
             "wrightbi.sources.profitsword.ProfitSword", return_value=adapter
         ), mock.patch.object(cli.storage, "init_db"), mock.patch.object(
             cli.storage, "replace_room_daily", return_value=0
-        ), mock.patch.object(cli.storage, "log_pull"), mock.patch("builtins.print"):
+        ), mock.patch.object(cli.storage, "log_pull"), mock.patch.object(
+            cli.storage, "counts", return_value={}
+        ), mock.patch("builtins.print"):
             cli.cmd_ingest_profitsword_daily(args)
 
         self.assertEqual([
@@ -33,6 +38,131 @@ class DailyCliTest(unittest.TestCase):
                 as_of_date="2026-07-14",
             ),
         ], adapter.pull_daily.call_args_list)
+
+
+class SchedulerCliTest(unittest.TestCase):
+    def refresh_args(self, **overrides):
+        values = {
+            "as_of": "2026-07-15",
+            "steps": list(cli.REFRESH_STEPS),
+            "financial_year": None,
+            "financial_begin_month": 1,
+            "financial_end_month": 12,
+            "pace_days": 180,
+            "str_dir": "C:/drop/str",
+            "dry_run": False,
+        }
+        values.update(overrides)
+        return argparse.Namespace(**values)
+
+    def test_refresh_plan_uses_prior_night_and_forward_pace_window(self):
+        as_of, steps = cli._scheduled_refresh_steps(
+            self.refresh_args(pace_days=10)
+        )
+        arguments = {name: vars(args) for name, _, args in steps}
+
+        self.assertEqual("2026-07-15", as_of)
+        self.assertEqual("2026-07-14", arguments["daily"]["start"])
+        self.assertEqual("2026-07-14", arguments["daily"]["end"])
+        self.assertEqual("2026-07-15", arguments["pace"]["as_of"])
+        self.assertEqual("2026-07-25", arguments["pace"]["end"])
+        self.assertTrue(arguments["str"]["only_new"])
+        self.assertTrue(arguments["str"]["fail_on_error"])
+
+    def test_refresh_records_all_steps_and_fails_after_continuing(self):
+        first = mock.Mock(return_value=7)
+        broken = mock.Mock(side_effect=RuntimeError("source unavailable"))
+        last = mock.Mock(return_value=2)
+        planned = (
+            "2026-07-15",
+            [
+                ("financials", first, argparse.Namespace()),
+                ("gss", broken, argparse.Namespace()),
+                ("str", last, argparse.Namespace()),
+            ],
+        )
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(
+            os.environ, {"WRIGHTBI_DB": os.path.join(temp, "refresh.db")}
+        ), mock.patch.object(
+            cli, "_scheduled_refresh_steps", return_value=planned
+        ), mock.patch.object(
+            cli, "_send_refresh_failure_alert", return_value=False
+        ), mock.patch("builtins.print"):
+            with self.assertRaisesRegex(SystemExit, "1"):
+                cli.cmd_refresh(self.refresh_args())
+            runs = storage.refresh_runs()
+            con = storage.connect()
+            scheduler_audits = con.execute(
+                "SELECT COUNT(*) FROM raw_pull WHERE source='scheduler'"
+            ).fetchone()[0]
+            con.close()
+
+        self.assertTrue(last.called)
+        self.assertEqual("failed", runs[0]["status"])
+        self.assertEqual(
+            ["succeeded", "failed", "succeeded"],
+            [step["status"] for step in runs[0]["steps"]],
+        )
+        self.assertEqual(3, scheduler_audits)
+
+    def test_incremental_str_directory_skips_audited_filename(self):
+        with tempfile.TemporaryDirectory() as temp:
+            old_path = Path(temp, "old.xlsx"); old_path.touch()
+            new_path = Path(temp, "new.xlsx"); new_path.touch()
+            args = argparse.Namespace(
+                path=temp, only_new=True, fail_on_error=True
+            )
+            with mock.patch.object(
+                cli.config, "load", return_value={
+                    "str": {"weekly_password": "secret", "hotels": []}
+                }
+            ), mock.patch.object(
+                storage, "init_db"
+            ), mock.patch.object(
+                storage, "logged_pull_endpoints", return_value={"file:old.xlsx"}
+            ), mock.patch.object(
+                storage, "upsert_market", return_value=(4, {})
+            ), mock.patch.object(
+                storage, "log_pull"
+            ) as log_pull, mock.patch.object(
+                storage, "counts", return_value={}
+            ), mock.patch(
+                "wrightbi.sources.str_reports.detect_kind", return_value="weekly"
+            ), mock.patch(
+                "wrightbi.sources.str_reports.decrypt_workbook", return_value=b"book"
+            ) as decrypt, mock.patch(
+                "wrightbi.sources.str_reports.parse_workbook", return_value=[{}]
+            ), mock.patch("builtins.print"):
+                result = cli.cmd_ingest_str_dir(args)
+
+        self.assertEqual(4, result)
+        decrypt.assert_called_once_with(str(new_path), "secret")
+        self.assertEqual("file:new.xlsx", log_pull.call_args.args[1])
+
+    def test_pace_defaults_to_active_profit_sword_sites(self):
+        args = argparse.Namespace(
+            start="2026-07-15", end="2026-07-25", as_of="2026-07-15",
+            site_tag=None,
+        )
+        adapter = mock.Mock()
+        adapter.pull_sales_pace_rooms.return_value = []
+        adapter.normalize_sales_pace.return_value = []
+        with mock.patch(
+            "wrightbi.sources.profitsword.ProfitSword", return_value=adapter
+        ), mock.patch.object(
+            storage, "init_db"
+        ), mock.patch.object(
+            storage, "profitsword_sites", return_value=[("079", "Hotel")]
+        ) as sites, mock.patch.object(
+            storage, "replace_sales_pace", return_value=0
+        ), mock.patch.object(
+            storage, "log_pull"
+        ), mock.patch.object(
+            storage, "counts", return_value={}
+        ), mock.patch("builtins.print"):
+            cli.cmd_ingest_profitsword_pace(args)
+
+        sites.assert_called_once_with(active_only=True)
 
 
 if __name__ == "__main__":

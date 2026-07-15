@@ -32,7 +32,8 @@ Credentials in `.env` override matching values in `config.json`. Process environ
 variables override both. The supported secret variables are
 `WRIGHTBI_PROFITSWORD_USERNAME`, `WRIGHTBI_PROFITSWORD_PASSWORD`,
 `WRIGHTBI_HE_USERNAME`, `WRIGHTBI_HE_PASSWORD`, and
-`WRIGHTBI_HE_REVENUE_BEARER_TOKEN`. Tenant URLs can be overridden with
+`WRIGHTBI_HE_REVENUE_BEARER_TOKEN`. `WRIGHTBI_ALERT_WEBHOOK` optionally receives one
+short JSON message when an unattended refresh fails. Tenant URLs can be overridden with
 `WRIGHTBI_PROFITSWORD_BASE_URL` and `WRIGHTBI_HE_BASE_URL`. The Postman-style
 `WRIGHTBI_PROFITSWORD_BASE=wrightinvestments` is also supported; an explicit full URL
 takes precedence.
@@ -47,7 +48,7 @@ python -m wrightbi.cli ingest-sample ../sample.data/response.json --scenario act
 python -m wrightbi.cli ingest-profitsword --year 2025 --begin-month 1 --end-month 12
 # Set the complete active property scope. Quote the value to preserve leading zeros.
 python -m wrightbi.cli set-active-hotels --site-tags '049,026,034,057,041,028,048,447,054,046,079'
-# Live sales pace snapshots, one call per loaded property
+# Live sales pace snapshots, one call per active property
 python -m wrightbi.cli ingest-profitsword-pace --start 2026-07-14 --end 2027-01-31 --as-of 2026-07-14
 # Offline validation with a saved SalesPaceRooms response
 python -m wrightbi.cli ingest-pace-sample pace.json --start 2026-07-14 --end 2027-01-31 --as-of 2026-07-14
@@ -64,6 +65,44 @@ python -m wrightbi.cli set-period-status --year 2026 --month 6 --status open
 python -m wrightbi.cli scorecard --year 2025 --month 1
 python -m wrightbi.cli status
 ```
+
+## Nightly refresh
+
+The scheduler command reuses the live ingest functions above and records durable run
+and step outcomes. Its default dated plan pulls the current financial and GSS year,
+the prior night for Daily Pulse, a 180-day pace window, and only STR filenames not
+already recorded in `raw_pull`. Hotel Effectiveness is not scheduled while API access
+is declined.
+
+```bash
+# Inspect the exact dated plan without API calls or database writes
+python -m wrightbi.cli refresh --dry-run
+# Run every available source
+python -m wrightbi.cli refresh
+# Retry selected independent steps after correcting a source issue
+python -m wrightbi.cli refresh --steps daily pace str
+# Read the durable run and step ledger
+python -m wrightbi.cli refresh-status --limit 5
+```
+
+A failed step does not stop later independent steps. The final process exit is 1 if
+any step failed, which lets Task Scheduler and monitoring detect the run. The optional
+`WRIGHTBI_ALERT_WEBHOOK` value belongs in ignored `pipeline/.env`. STR automatic mode
+skips an already audited filename; use `ingest-str-file` directly to force a corrected
+workbook with the same name.
+
+From the repo root, validate and then explicitly register the daily Windows task:
+
+```powershell
+.\scripts\run_scheduled_refresh.ps1 -AsOfDate 2026-07-15 -DryRun
+.\scripts\install_scheduled_task.ps1 -At "04:30" -WhatIf
+.\scripts\install_scheduled_task.ps1 -At "04:30"
+```
+
+The installer uses the resolved Python executable, starts missed runs when the machine
+becomes available, retries failures three times at 15-minute intervals, and limits a
+run to three hours. Logs are written to ignored `pipeline/data/logs`. The task is not
+registered automatically by tests or repo setup.
 
 ## Scorecard query layer
 

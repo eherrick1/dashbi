@@ -6,6 +6,8 @@ ProfitSword:
   python -m wrightbi.cli ingest-profitsword --year 2025 --begin-month 1 --end-month 12
   python -m wrightbi.cli ingest-profitsword-gss --year 2025
   python -m wrightbi.cli ingest-profitsword-daily --start 2026-07-14 --end 2026-07-14
+  python -m wrightbi.cli refresh
+  python -m wrightbi.cli refresh-status
 
 Hotel Effectiveness (live requires API access + base URL from API Viewer):
   python -m wrightbi.cli ingest-he-labor    --location 104609 --start 2026-06-01 --end 2026-06-30
@@ -21,6 +23,7 @@ Hotel Effectiveness (live requires API access + base URL from API Viewer):
   python -m wrightbi.cli status
 """
 import argparse, datetime, json
+from pathlib import Path
 from . import storage, config
 
 
@@ -54,6 +57,7 @@ def cmd_ingest_profitsword(a):
         storage.log_pull("profitsword", "monthly_extended", {"year": a.year, "dataset_id": dsid, "scenario": name}, len(recs))
         print(f"  {name:9} dataset={dsid:>3}  ->  {n} rows"); total += n
     print(f"Done. {total} rows across {len(scen)} scenario(s)."); print("Counts:", storage.counts())
+    return total
 
 
 def cmd_ingest_profitsword_gss(a):
@@ -65,6 +69,7 @@ def cmd_ingest_profitsword_gss(a):
     storage.log_pull("profitsword_gss", "GSS", {"year": a.year}, len(records))
     print(f"Ingested {n} guest-score rows for {a.year}.")
     print("Counts:", storage.counts())
+    return n
 
 
 def cmd_ingest_gss_sample(a):
@@ -91,7 +96,10 @@ def cmd_ingest_profitsword_pace(a):
     if start > end:
         raise SystemExit("--start must not be after --end")
     ps = ProfitSword(); storage.init_db()
-    sites = [(a.site_tag, "")] if a.site_tag else storage.profitsword_sites()
+    sites = (
+        [(a.site_tag, "")] if a.site_tag
+        else storage.profitsword_sites(active_only=True)
+    )
     if not sites:
         raise SystemExit("No ProfitSword sites are loaded. Ingest financials first.")
     total_raw = total_rows = 0
@@ -106,6 +114,7 @@ def cmd_ingest_profitsword_pace(a):
         total_raw += len(records); total_rows += n
     print(f"Done. {total_raw} booking-detail rows became {total_rows} private aggregates.")
     print("Counts:", storage.counts())
+    return total_rows
 
 
 def cmd_ingest_pace_sample(a):
@@ -192,6 +201,7 @@ def cmd_ingest_profitsword_daily(a):
         f"Done. {total_raw} item-tag rows became {total_rows} hotel-day scenarios."
     )
     print("Counts:", storage.counts())
+    return total_rows
 
 
 def cmd_ingest_daily_sample(a):
@@ -331,6 +341,7 @@ def cmd_ingest_str_file(a):
         print(f"  skipped unmapped STR# {str_number} ({name}); "
               "add it to the str.hotels crosswalk in config.json to include it")
     print("Counts:", storage.counts())
+    return n
 
 
 def cmd_ingest_str_dir(a):
@@ -347,10 +358,19 @@ def cmd_ingest_str_dir(a):
     if not paths:
         raise SystemExit(f"No .xlsx files found in {a.path}")
     storage.init_db()
-    loaded = failed = 0
+    already_loaded = (
+        storage.logged_pull_endpoints("str")
+        if getattr(a, "only_new", False) else set()
+    )
+    loaded = failed = skipped_loaded = total_rows = 0
     all_skipped = {}
     for file_path in paths:
         name = os.path.basename(file_path)
+        endpoint = "file:" + name
+        if endpoint in already_loaded:
+            print(f"  SKIP {name}  already audited")
+            skipped_loaded += 1
+            continue
         try:
             kind = str_reports.detect_kind(file_path)
             password = cfg.get(f"{kind}_password")
@@ -360,20 +380,154 @@ def cmd_ingest_str_dir(a):
             rows = str_reports.parse_workbook(workbook)
             n, skipped = storage.upsert_market(rows, crosswalk)
             all_skipped.update(skipped)
-            storage.log_pull("str", "file:" + name, {"kind": kind}, len(rows))
+            storage.log_pull("str", endpoint, {"kind": kind}, len(rows))
             print(f"  OK   {name}  {kind}  {n} rows")
-            loaded += 1
+            loaded += 1; total_rows += n
         except Exception as error:
             print(f"  FAIL {name}  {type(error).__name__}: {error}")
             failed += 1
     for str_number, hotel_name in sorted(all_skipped.items()):
         print(f"  note: skipped unmapped STR# {str_number} ({hotel_name})")
-    print(f"Done. {loaded} file(s) loaded, {failed} failed.")
+    print(
+        f"Done. {loaded} file(s) loaded, {skipped_loaded} already audited, "
+        f"{failed} failed."
+    )
     print("Counts:", storage.counts())
+    if failed and getattr(a, "fail_on_error", False):
+        raise RuntimeError(f"{failed} STR file(s) failed to ingest")
+    return total_rows
+
+
+# ---------- unattended refresh ----------
+REFRESH_STEPS = ("financials", "gss", "daily", "pace", "str")
+
+
+def _scheduled_refresh_steps(a):
+    as_of = datetime.date.fromisoformat(_iso_date(a.as_of))
+    if a.pace_days < 1:
+        raise SystemExit("--pace-days must be at least 1")
+    if a.financial_begin_month > a.financial_end_month:
+        raise SystemExit("--financial-begin-month must not exceed --financial-end-month")
+    prior_night = as_of - datetime.timedelta(days=1)
+    pace_end = as_of + datetime.timedelta(days=a.pace_days)
+    financial_year = a.financial_year or as_of.year
+    planned = [
+        ("financials", cmd_ingest_profitsword, argparse.Namespace(
+            year=financial_year,
+            begin_month=a.financial_begin_month,
+            end_month=a.financial_end_month,
+            scenarios=None,
+        )),
+        ("gss", cmd_ingest_profitsword_gss, argparse.Namespace(
+            year=financial_year,
+        )),
+        ("daily", cmd_ingest_profitsword_daily, argparse.Namespace(
+            start=prior_night.isoformat(), end=prior_night.isoformat(),
+            site_tag=None, scenarios=None,
+        )),
+        ("pace", cmd_ingest_profitsword_pace, argparse.Namespace(
+            start=as_of.isoformat(), end=pace_end.isoformat(),
+            as_of=as_of.isoformat(), site_tag=None,
+        )),
+        ("str", cmd_ingest_str_dir, argparse.Namespace(
+            path=a.str_dir, only_new=True, fail_on_error=True,
+        )),
+    ]
+    selected = set(a.steps)
+    return as_of.isoformat(), [step for step in planned if step[0] in selected]
+
+
+def _failure_text(error):
+    if isinstance(error, SystemExit):
+        return str(error) if str(error) else f"process exit {error.code}"
+    return f"{type(error).__name__}: {error}"
+
+
+def _send_refresh_failure_alert(run_id, as_of, failures):
+    try:
+        scheduler_cfg = config.load().get("scheduler", {})
+        webhook = scheduler_cfg.get("alert_webhook")
+    except Exception:
+        webhook = None
+    if not webhook:
+        return False
+    import urllib.request
+    detail = "; ".join(f"{name}: {message}" for name, message in failures)
+    payload = json.dumps({
+        "text": f"Wright.BI refresh {run_id} failed for {as_of}. {detail}",
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        webhook, data=payload, headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        response.read()
+    return True
+
+
+def cmd_refresh(a):
+    as_of, steps = _scheduled_refresh_steps(a)
+    if a.dry_run:
+        print(json.dumps({
+            "as_of": as_of,
+            "steps": [
+                {"name": name, "arguments": vars(arguments)}
+                for name, _, arguments in steps
+            ],
+        }, indent=2))
+        return 0
+    storage.init_db()
+    run_id = storage.start_refresh_run(as_of, [name for name, _, _ in steps])
+    failures = []
+    print(f"Refresh run {run_id} for {as_of}: {len(steps)} step(s).")
+    for name, function, arguments in steps:
+        print(f"\n[{name}] starting")
+        storage.start_refresh_step(run_id, name)
+        try:
+            result_count = function(arguments)
+        except (Exception, SystemExit) as error:
+            message = _failure_text(error)[:2000]
+            failures.append((name, message))
+            storage.finish_refresh_step(
+                run_id, name, "failed", error_message=message
+            )
+            storage.log_pull("scheduler", name, {
+                "run_id": run_id, "as_of": as_of,
+                "status": "failed", "error": message,
+            }, 0)
+            print(f"[{name}] FAILED: {message}")
+        else:
+            result_count = int(result_count or 0)
+            storage.finish_refresh_step(
+                run_id, name, "succeeded", result_count=result_count
+            )
+            storage.log_pull("scheduler", name, {
+                "run_id": run_id, "as_of": as_of, "status": "succeeded",
+            }, result_count)
+            print(f"[{name}] succeeded with result count {result_count}.")
+    if failures:
+        summary = "; ".join(f"{name}: {message}" for name, message in failures)
+        storage.finish_refresh_run(run_id, "failed", summary[:4000])
+        try:
+            alerted = _send_refresh_failure_alert(run_id, as_of, failures)
+            print("Failure webhook sent." if alerted else "No failure webhook configured.")
+        except Exception as error:
+            print(f"Failure webhook could not be sent: {_failure_text(error)}")
+        raise SystemExit(1)
+    storage.finish_refresh_run(run_id, "succeeded")
+    print(f"Refresh run {run_id} succeeded.")
+    return run_id
+
+
+def cmd_refresh_status(a):
+    print(json.dumps(storage.refresh_runs(a.limit), indent=2))
 
 
 def cmd_status(a):
+    storage.init_db()
     print("DB:", config.db_path()); print("Counts:", storage.counts())
+    latest = storage.refresh_runs(1)
+    print("Latest refresh:", latest[0] if latest else "none")
 
 
 def cmd_create_views(a):
@@ -490,7 +644,36 @@ def main(argv=None):
 
     s = sub.add_parser("ingest-str-dir")
     s.add_argument("path", help="Folder containing STR star .xlsx files")
+    s.add_argument("--only-new", action="store_true",
+                   help="Skip filenames already recorded in raw_pull")
+    s.add_argument("--fail-on-error", action="store_true",
+                   help="Return a failure when any workbook cannot be loaded")
     s.set_defaults(fn=cmd_ingest_str_dir)
+
+    s = sub.add_parser("refresh")
+    s.add_argument("--as-of", default=datetime.date.today().isoformat(),
+                   help="Refresh date in ISO format; defaults to today")
+    s.add_argument("--steps", nargs="+", choices=REFRESH_STEPS,
+                   default=list(REFRESH_STEPS),
+                   help="Source steps to run; defaults to every available feed")
+    s.add_argument("--financial-year", type=int, default=None)
+    s.add_argument("--financial-begin-month", type=int, choices=range(1, 13),
+                   default=1)
+    s.add_argument("--financial-end-month", type=int, choices=range(1, 13),
+                   default=12)
+    s.add_argument("--pace-days", type=int, default=180)
+    s.add_argument(
+        "--str-dir",
+        default=str(Path(config.project_root()).parent / "sample.data" / "str"),
+        help="Power Automate STR drop directory",
+    )
+    s.add_argument("--dry-run", action="store_true",
+                   help="Print the dated step plan without pulling or writing")
+    s.set_defaults(fn=cmd_refresh)
+
+    s = sub.add_parser("refresh-status")
+    s.add_argument("--limit", type=int, default=10)
+    s.set_defaults(fn=cmd_refresh_status)
 
     sub.add_parser("status").set_defaults(fn=cmd_status)
 

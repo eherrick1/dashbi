@@ -80,6 +80,18 @@ class ConfigEnvironmentTest(unittest.TestCase):
             "https://override.example", result["profitsword"]["base_url"]
         )
 
+    def test_alert_webhook_stays_in_environment_override(self):
+        with mock.patch.dict(
+            os.environ, {"WRIGHTBI_ALERT_WEBHOOK": "https://alerts.example/hook"},
+            clear=True,
+        ):
+            result = config.load(self.config_path, self.env_path)
+
+        self.assertEqual(
+            "https://alerts.example/hook",
+            result["scheduler"]["alert_webhook"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -26,6 +26,31 @@ CREATE TABLE IF NOT EXISTS raw_pull (
     fetched_at  TEXT, row_count INTEGER
 );
 
+-- One unattended refresh and its independently attempted source steps.
+CREATE TABLE IF NOT EXISTS refresh_run (
+    run_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    as_of_date TEXT NOT NULL,
+    requested_steps_json TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('running', 'succeeded', 'failed')),
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    error_summary TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_refresh_run_started
+    ON refresh_run(started_at DESC);
+
+CREATE TABLE IF NOT EXISTS refresh_step (
+    run_id INTEGER NOT NULL,
+    step_name TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('running', 'succeeded', 'failed')),
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    result_count INTEGER,
+    error_message TEXT,
+    PRIMARY KEY (run_id, step_name),
+    FOREIGN KEY (run_id) REFERENCES refresh_run(run_id)
+);
+
 -- Manual accounting close control. Unclassified periods are treated as open.
 CREATE TABLE IF NOT EXISTS reporting_period_status (
     year INTEGER, month INTEGER,
@@ -630,6 +655,105 @@ def log_pull(source, endpoint, params, row_count):
                 (source, endpoint, json.dumps(params), _now(), row_count))
     con.commit(); con.close()
 
+
+def logged_pull_endpoints(source):
+    """Return successful audited endpoints for incremental file ingestion."""
+    con = connect()
+    try:
+        return {
+            row[0] for row in con.execute(
+                "SELECT DISTINCT endpoint FROM raw_pull WHERE source=?",
+                (source,),
+            ).fetchall()
+        }
+    finally:
+        con.close()
+
+
+def start_refresh_run(as_of_date, step_names):
+    now = _now()
+    con = connect()
+    try:
+        cursor = con.execute("""
+            INSERT INTO refresh_run
+              (as_of_date, requested_steps_json, status, started_at)
+            VALUES (?, ?, 'running', ?)
+        """, (as_of_date, json.dumps(list(step_names)), now))
+        con.commit()
+        return cursor.lastrowid
+    finally:
+        con.close()
+
+
+def start_refresh_step(run_id, step_name):
+    con = connect()
+    try:
+        con.execute("""
+            INSERT INTO refresh_step (run_id, step_name, status, started_at)
+            VALUES (?, ?, 'running', ?)
+        """, (run_id, step_name, _now()))
+        con.commit()
+    finally:
+        con.close()
+
+
+def finish_refresh_step(run_id, step_name, status, result_count=None,
+                        error_message=None):
+    if status not in ("succeeded", "failed"):
+        raise ValueError("Refresh step status must be succeeded or failed")
+    con = connect()
+    try:
+        con.execute("""
+            UPDATE refresh_step
+            SET status=?, finished_at=?, result_count=?, error_message=?
+            WHERE run_id=? AND step_name=?
+        """, (status, _now(), result_count, error_message, run_id, step_name))
+        con.commit()
+    finally:
+        con.close()
+
+
+def finish_refresh_run(run_id, status, error_summary=None):
+    if status not in ("succeeded", "failed"):
+        raise ValueError("Refresh run status must be succeeded or failed")
+    con = connect()
+    try:
+        con.execute("""
+            UPDATE refresh_run
+            SET status=?, finished_at=?, error_summary=?
+            WHERE run_id=?
+        """, (status, _now(), error_summary, run_id))
+        con.commit()
+    finally:
+        con.close()
+
+
+def refresh_runs(limit=10):
+    """Return newest durable refresh outcomes with their source steps."""
+    limit = max(1, min(int(limit), 100))
+    con = connect()
+    con.row_factory = sqlite3.Row
+    try:
+        runs = [dict(row) for row in con.execute("""
+            SELECT run_id, as_of_date, requested_steps_json, status,
+                   started_at, finished_at, error_summary
+            FROM refresh_run
+            ORDER BY run_id DESC
+            LIMIT ?
+        """, (limit,)).fetchall()]
+        for run in runs:
+            run["requested_steps"] = json.loads(run.pop("requested_steps_json"))
+            run["steps"] = [dict(row) for row in con.execute("""
+                SELECT step_name, status, started_at, finished_at,
+                       result_count, error_message
+                FROM refresh_step
+                WHERE run_id=?
+                ORDER BY started_at, step_name
+            """, (run["run_id"],)).fetchall()]
+        return runs
+    finally:
+        con.close()
+
 def counts():
     con = connect(); out = {}
     for t in ("dim_hotel","dim_employee","reporting_period_status",
@@ -638,6 +762,6 @@ def counts():
               "fact_room_daily",
               "sales_pace_load",
               "fact_labor","fact_revenue","fact_cleans","fact_market",
-              "raw_pull"):
+              "raw_pull", "refresh_run", "refresh_step"):
         out[t] = con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
     con.close(); return out

@@ -60,6 +60,8 @@ is what lets sources, storage, and presentation be worked on independently.
 | `fact_cleans` | HE GetCleans | location + date + employee | window-replace |
 | `fact_market` | STR star files | STR property + grain (`week`/`mtd`/`month`) + period window | str_number + grain + period_start + period_end (upsert); values keep source units (percent numbers, base-100 index points) |
 | `raw_pull` | all | one API call | audit log of every pull |
+| `refresh_run` | scheduler | one unattended execution | requested step list, run status, start and finish times, and failure summary |
+| `refresh_step` | scheduler | one source step in a refresh run | run + step; status, result count, timing, and error message |
 
 Schema lives in `pipeline/wrightbi/storage.py` (`SCHEMA` string). To move to Postgres
 later, reimplement `connect()` and the few SQLite-specific clauses; the shape holds.
@@ -141,6 +143,29 @@ hotel-workspace range reads; it does not change the fact grain.
   future outlook context. Score rules preserve the legacy DAX: RevPAR index >= 100
   and index change >= 0.001 each score one point; missing months contribute zero.
 - STR data is licensed: star report files are gitignored (`sample.data/str/`).
+
+## Unattended refresh
+
+`python -m wrightbi.cli refresh` is the stage-one scheduling boundary. One dated run
+attempts the independent source steps in order and continues after a step failure so
+one unavailable feed does not block the others. The default plan refreshes the current
+year of ProfitSword financials and GSS, prior-night DailyExtended for the 11 active
+hotels, a 180-day SalesPaceRooms window for those active hotels, and new filenames in
+the dropped STR directory. Hotel Effectiveness is excluded while paid API access is
+declined.
+
+Every source call keeps its existing `raw_pull` audit. The scheduler also writes one
+outcome audit per step plus `refresh_run` and `refresh_step` records. A failed run
+returns process exit code 1 after all selected steps have been attempted. If
+`WRIGHTBI_ALERT_WEBHOOK` is configured in the ignored `.env`, it posts a short failure
+message without credentials or source payloads. `refresh-status` reads the durable
+ledger, and `--steps` supports a focused recovery run.
+
+`scripts/run_scheduled_refresh.ps1` resolves the repo and Python paths and writes
+timestamped logs under ignored `pipeline/data/logs`. The companion installer creates
+or updates one daily Windows Task Scheduler entry with start-when-available, three
+15-minute retries, and a three-hour limit. Installation is an explicit operator step;
+the repository never registers a machine task during setup or tests.
 
 ## Adding a new source (STR, guest scores, anything)
 

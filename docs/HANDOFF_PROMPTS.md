@@ -7,7 +7,7 @@ noted in each and in `BACKLOG.md`.
 
 ## Current checkpoint: fixed work order, July 15, 2026
 
-### Live coordination checkpoint: CPOR-EXPLORER complete
+### Live coordination checkpoint: SCHEDULER complete, HOSTING next
 
 FIX-PACK is complete in local commit `d61d2dd`. DAILY-PULSE backend is complete and
 committed locally as `dbc0fa5`. DAILY-PULSE frontend is complete. No Daily Pulse
@@ -22,6 +22,18 @@ incomplete item or room ranges return unavailable values. Live Chrome covered
 11-hotel and one-hotel views, selection guardrails, deep-link reopen and close,
 responsive layout, and console output. JavaScript syntax, Python compilation, and all
 51 tests pass.
+
+SCHEDULER is complete and its lock is released. The orchestrator, refresh run and step
+ledger, raw-pull outcome audits, optional failure webhook, incremental STR handling,
+and PowerShell task scripts are built. Full live run 1 succeeded in 81 seconds across
+all five steps. Follow-up run 2 limited pace to the 11 active hotels, and run 3 proved
+all 63 audited STR files skip without parsing. All 56 tests pass.
+
+The enabled `Wright.BI Nightly Refresh` Windows task is registered for 4:30 AM local
+time, with the next run on July 16. It starts when available, retries three times at
+15-minute intervals, has a three-hour limit, ignores overlaps, and uses the current
+user's interactive limited session. Hotel Effectiveness stays excluded while paid API
+access is declined.
 
 HOTEL-WORKSPACE is complete and its shared-file lock is released. The contract,
 composite fact index, STR/GSS context, completeness-safe P&L ranges, and shared dialog
@@ -79,14 +91,14 @@ State as of July 15, 2026:
 - Hotel Effectiveness API access carries an added fee that the owner declined. Do not
   scrape the MFA login. Check ProfitSword RevSync or Labor Sync first, then scheduled
   HE report exports. Ticket 844973 matters only if paid API access is reconsidered.
-- 51 tests pass: `python -m pytest -q` from pipeline/.
+- 56 tests pass: `python -m pytest -q` from pipeline/.
 - STR passwords live in pipeline/.env; never commit .env, config.json, the
   database, star files, or transcripts (already gitignored).
 
-FIX-PACK, both DAILY-PULSE layers, HOTEL-WORKSPACE, and CPOR-EXPLORER are complete.
-STR-WEEKLY-TAB remains blocked on the owner's design artifact. Work the remaining
-BACKLOG order exactly: STR-WEEKLY-TAB only if its blocker clears, otherwise SCHEDULER,
-then HOSTING.
+FIX-PACK, both DAILY-PULSE layers, HOTEL-WORKSPACE, CPOR-EXPLORER, and SCHEDULER are
+complete. STR-WEEKLY-TAB remains blocked on the owner's design artifact. Work the
+remaining BACKLOG order exactly: STR-WEEKLY-TAB only if its blocker clears, otherwise
+HOSTING.
 Read docs/DASHBOARD_WORKSHOP.md "Owner direction 2026-07-15" before any UI
 work; it defines the cadence-based structure (daily pulse, weekly market,
 monthly outlook) the owner chose. Claim each item in BACKLOG before

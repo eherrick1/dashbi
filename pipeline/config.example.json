@@ -58,6 +58,9 @@
       }
     ]
   },
+  "scheduler": {
+    "alert_webhook": ""
+  },
   "str": {
     "weekly_password": "SET_IN_ENV",
     "monthly_password": "SET_IN_ENV",

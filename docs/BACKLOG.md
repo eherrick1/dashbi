@@ -98,8 +98,8 @@ See DEVLOG 2026-07-14.
 3. HOTEL-WORKSPACE (DONE 2026-07-15)
 4. CPOR-EXPLORER (DONE 2026-07-15)
 5. STR-WEEKLY-TAB (blocked until the revenue manager's tool arrives; design follows it)
-6. SCHEDULER (next while STR-WEEKLY-TAB remains blocked)
-7. HOSTING
+6. SCHEDULER (DONE 2026-07-15)
+7. HOSTING (next while STR-WEEKLY-TAB remains blocked)
 
 HE-ACCESS stays externally blocked. CONTEXT-NOTES and MCP-LAYER are stage two.
 Any dashboard redesign beyond these packages is an owner workshop discussion,
@@ -221,11 +221,18 @@ not an agent task.
 - **Done when:** monthly RevPAR index flows into overall_score and a routine
   weekly/monthly ingest path exists.
 
-### SCHEDULER — Automated nightly ingest — TODO
+### SCHEDULER - Automated nightly ingest - DONE
 - **Goal:** keep the store fresh without manual runs.
-- **Scope:** schedule the ingest commands (nightly for financials, respecting HE daily
-  API limits). Log to `raw_pull`. Alert on failure.
-- **Depends on:** PS-LIVE, HE-ACCESS.
+- **Scope:** orchestrate the live, available ProfitSword financial, GSS, Daily
+  Pulse, booking-pace, and dropped STR file paths with one unattended command,
+  durable run status, failure exit codes, and a Windows Task Scheduler install path.
+  HE remains excluded while paid API access is declined.
+- **Depends on:** PS-LIVE. HE-ACCESS is not required while that source is declined.
+- **Completion checkpoint:** `refresh` and `refresh-status`, the run and step ledger,
+  raw-pull outcome audits, active-hotel scope, incremental STR detection, optional
+  failure webhook, and tested PowerShell runner and installer are complete. A full
+  five-step live run succeeded in 81 seconds. The enabled `Wright.BI Nightly Refresh`
+  task runs at 4:30 AM local time with catch-up and retry settings. All 56 tests pass.
 
 ### MCP-LAYER — Expose data via MCP (stage two) — TODO
 - **Goal:** let other tools and agents query Wright.BI data through an MCP-style

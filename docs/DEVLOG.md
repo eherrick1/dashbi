@@ -5,6 +5,65 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ---
 
+## 2026-07-15 (SCHEDULER complete)
+
+### Nightly refresh activated
+- Added `refresh` and `refresh-status` with deterministic date windows for current-year
+  financials and GSS, prior-night Daily Pulse, 180-day active-hotel pace, and new STR
+  filenames. Independent steps continue after failures, finish with a nonzero process
+  status, write raw-pull outcomes and a durable run and step ledger, and can notify an
+  optional webhook configured only through ignored local environment state.
+- Added the PowerShell runner and idempotent Task Scheduler installer. The runner uses
+  the resolved repo and Python paths and writes timestamped ignored logs. Dry-run,
+  intentional failure, installer `-WhatIf`, and PowerShell syntax checks pass.
+- Full live refresh run 1 completed all five sources in 81 seconds. Follow-up run 2
+  confirmed pace calls only the 11 active hotels, and run 3 confirmed 63 audited STR
+  files are skipped without parsing. The store holds complete step outcomes and
+  scheduler audits for these runs.
+- Registered and verified the enabled `Wright.BI Nightly Refresh` task for 4:30 AM
+  local time. It starts when the machine becomes available, retries three times at
+  15-minute intervals, limits execution to three hours, and ignores overlapping runs.
+  It uses the current user's interactive limited session; the next run is July 16.
+- Python compilation, JSON and PowerShell parsing, Git checks, and all 56 tests pass.
+  SCHEDULER is DONE and its lock is released. STR-WEEKLY-TAB remains blocked, so
+  HOSTING is the next fixed-order package.
+
+## 2026-07-15 (SCHEDULER in progress)
+
+### Unattended refresh package claimed by /root
+- Claimed SCHEDULER after CPOR-EXPLORER completion in local commit `093bac4`.
+  The weekly STR tab remains blocked on the owner's design artifact.
+- Scope is one testable refresh orchestrator for the currently available live feeds:
+  ProfitSword financials, GSS, prior-night Daily Pulse, booking pace, and the STR drop
+  directory. It will record durable run and step outcomes, return a failing process
+  status for alerting, and include a Windows Task Scheduler installation path.
+- Hotel Effectiveness is intentionally excluded while paid API access is declined.
+  Other agents should not edit the scheduler, refresh-run storage contract, related
+  CLI and tests, or scheduler documentation while this lock is active.
+
+### Refresh orchestrator checkpoint
+- Added a dated five-step refresh plan, durable run and step status, raw-pull outcome
+  audits, nonzero failure handling after all independent steps are attempted, optional
+  failure webhook delivery, and incremental STR filename detection.
+- Added PowerShell runner and installer scripts. The runner resolves the repo and
+  pipeline paths itself and writes ignored timestamped logs. Its dry run and the task
+  installer's `-WhatIf` path both completed successfully; no task has been registered.
+- Ten focused CLI and configuration tests pass. The next check is one controlled live
+  run through the exact PowerShell entry point before the package is documented and
+  released.
+
+### Live scheduler checkpoint
+- The exact PowerShell runner completed full live refresh run 1 in 81 seconds. All
+  five steps succeeded: 96,245 financial results, 504 guest-score rows, 33 Daily
+  Pulse rows across 11 hotels and three scenarios, 1,516 private pace aggregates,
+  and 22 market rows from the one unaudited STR workbook.
+- Reconciliation found the existing pace command called all 13 known ProfitSword
+  sites. Limited its unattended default to the 11 active hotels and verified the
+  correction in successful run 2 with 1,297 private aggregates. Run 3 then confirmed
+  that all 63 audited STR files are skipped with zero parsing work.
+- The live store has complete durable run and step outcomes plus five scheduler audit
+  rows for the full run. The Windows task is still intentionally not registered.
+
 ## 2026-07-15 (CPOR-EXPLORER complete)
 
 ### Flexible weighted cost comparison released

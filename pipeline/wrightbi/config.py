@@ -59,6 +59,7 @@ def _apply_env(cfg, env):
         ),
         "WRIGHTBI_STR_WEEKLY_PASSWORD": ("str", "weekly_password"),
         "WRIGHTBI_STR_MONTHLY_PASSWORD": ("str", "monthly_password"),
+        "WRIGHTBI_ALERT_WEBHOOK": ("scheduler", "alert_webhook"),
     }
     for env_name, (section, key) in overrides.items():
         value = env.get(env_name)
