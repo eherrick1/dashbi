@@ -179,9 +179,17 @@ not an agent task.
 - **Done when:** reviewed revenue-call and monthly executive notes can be attached to
   the correct hotel and period with visible source and date provenance.
 
-### HE-ACCESS — Enable and configure Hotel Effectiveness live pull — BLOCKED
-- **Goal:** get HE data flowing.
-- **Blocker:** HE support must enable API access on the `Wright.bi` user (type
+### HE-ACCESS — Enable and configure Hotel Effectiveness live pull — BLOCKED (and re-scoped 2026-07-15)
+- **Cost update:** HE quoted an added monthly fee for API access. Owner declined
+  for now. Do NOT build a login scraper; the site has MFA and automated logins
+  are brittle and likely violate HE terms.
+- **Cheaper paths to evaluate, in order:** (1) ask Actabl whether RevSync /
+  Labor Sync already pushes HE labor into ProfitSword, so the existing API
+  covers it; (2) HE scheduled email report exports parsed with the same
+  emailed-file pattern proven by the STR adapter; (3) accept ProfitSword TOTRMPY
+  as sufficient, since the scorecard labor points already work without HE.
+- **Original blocker (only relevant if the API fee is ever accepted):** HE
+  support must enable API access on the `Wright.bi` user (type
   `3rd Party Integration`, hotels assigned, no department filters, wage visibility).
   Ticket 844973 / he-support@actabl.com.
 - **Scope after unblock:** log in as `Wright.bi`, open Reports > Export Data & API >

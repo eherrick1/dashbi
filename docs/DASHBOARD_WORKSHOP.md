@@ -284,3 +284,11 @@ month-grain view. Confirmed changes from the live review: it should be the
 landing page, the one-month horizon wastes width, the legacy Scorecard, CPOR,
 Rooms labor, and Data tabs should collapse into one monthly detail view, and the
 drilldown should surface RevPAR index and guest scores now that they are loaded.
+
+### The funnel principle (owner, 2026-07-15)
+
+The dashboard starts high level, shows issues, then lets the user dig in to find
+where the issue lives. Consequences: the daily pulse and monthly outlook are the
+signal layer; CPOR and labor views are dig-in comparison tools reached after a
+flag, always hotel side by side; the legacy Data tab is retired because the
+drilldowns replaced it.
