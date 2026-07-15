@@ -251,9 +251,19 @@ compact for scanning. One month, Next 3, Rest of year, and Full year are availab
 Selecting a cell opens that hotel and month with revenue, GOP, budget and dollar
 variances, margin, occupied rooms, CPOR, and a full-year numeric table.
 
+Outlook cell color is based on the signs of the revenue and GOP dollar variances,
+not percentage division. Both values at or above budget are favorable, one below
+budget is a watch state, and both below budget are unfavorable. Missing budget data
+is always neutral. This rule also behaves correctly when budget GOP is negative.
+Cells use dollar variance text when a zero or negative budget makes a percentage
+undefined or directionally misleading.
+
 When `ADMIN_TOKEN` is configured, the browser can submit it to the API access dialog.
 The token stays in tab-scoped `sessionStorage` and is attached only to `/api/*`
 requests. The HTML shell contains no scorecard data.
+
+The illustrative `/mockups` route is disabled by default. Local design sessions can
+enable it with `WRIGHTBI_MOCKUPS=1`; hosted deployments leave the flag unset.
 
 ## Hosting target (design constraint, not current work)
 

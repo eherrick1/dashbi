@@ -45,9 +45,18 @@ class ApiTest(unittest.TestCase):
         response = self.client.get("/")
         self.assertEqual(200, response.status_code)
         self.assertIn(b"Wright.BI", response.data)
+        self.assertNotIn(b'id="authButton"', response.data)
 
-    def test_dashboard_mockups_shell(self):
+    def test_dashboard_mockups_are_disabled_by_default(self):
         response = self.client.get("/mockups")
+        self.assertEqual(404, response.status_code)
+
+    def test_dashboard_mockups_shell_when_enabled(self):
+        client = create_app({
+            "TESTING": True,
+            "MOCKUPS_ENABLED": True,
+        }).test_client()
+        response = client.get("/mockups")
         self.assertEqual(200, response.status_code)
         self.assertIn(b"Financial workspace concepts", response.data)
         self.assertIn(b"Hotel by month outlook", response.data)
@@ -55,7 +64,7 @@ class ApiTest(unittest.TestCase):
         self.assertIn(b"Starting month", response.data)
         self.assertIn(b"Actual and forecast dollars for 2026", response.data)
 
-        risk_response = self.client.get("/mockups?view=risk")
+        risk_response = client.get("/mockups?view=risk")
         self.assertIn(b'id="view-outlook" hidden', risk_response.data)
         self.assertIn(b'id="view-risk">', risk_response.data)
 
@@ -212,6 +221,7 @@ class ApiTest(unittest.TestCase):
     def test_admin_token_protects_api_but_not_health(self):
         client = create_app({"TESTING": True, "ADMIN_TOKEN": "secret"}).test_client()
         self.assertEqual(200, client.get("/healthz").status_code)
+        self.assertIn(b'id="authButton"', client.get("/").data)
         self.assertEqual(401, client.get("/api/v1/hotels").status_code)
         response = client.get(
             "/api/v1/hotels", headers={"Authorization": "Bearer secret"}

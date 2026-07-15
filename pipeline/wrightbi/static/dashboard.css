@@ -145,6 +145,7 @@ tbody tr:hover td { background: #f7fbfa; }
 .outlook-value.good { color: #176b60; background: #e8f4f1; border-color: #cfe8e2; }
 .outlook-value.watch { color: #7b5c1f; background: #fbf3df; border-color: #eee0b9; }
 .outlook-value.bad { color: #8f3833; background: #f8e9e6; border-color: #efd1cd; }
+.outlook-value.no-data { color: var(--muted); background: #f3f6f5; border-color: var(--line); }
 .outlook-value:hover { border-color: currentColor; }
 
 

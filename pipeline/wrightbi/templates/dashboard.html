@@ -16,7 +16,7 @@
       </a>
       <div class="topbar-actions">
         <span class="system-status"><i aria-hidden="true"></i> Local data store</span>
-        <button class="quiet-button" id="authButton" type="button"><span class="wide-label">API access</span><span class="compact-label">API</span></button>
+        {% if auth_enabled %}<button class="quiet-button" id="authButton" type="button"><span class="wide-label">API access</span><span class="compact-label">API</span></button>{% endif %}
       </div>
     </header>
 

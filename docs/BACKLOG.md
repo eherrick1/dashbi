@@ -71,6 +71,12 @@ Loaded 2026 financials, confirmed the 11-hotel active scope, added forecast-chan
 tracking and the `/api/v1/outlook` contract, and shipped the production Hotel Outlook
 with current-month default and numeric hotel detail. See DEVLOG 2026-07-14.
 
+### FIX-PACK - Code review fixes from 2026-07-15 - DONE
+Outlook uses dollar-variance signs with a neutral missing-budget state, the API access
+button follows ADMIN_TOKEN, scorecard history uses one annual query, and `/mockups` is
+disabled unless WRIGHTBI_MOCKUPS=1. Verified with 43 tests and a synthetic browser
+check covering null budget and negative budget GOP. See DEVLOG 2026-07-15.
+
 ---
 
 ### PIPELINE-HARDENING — Code review fixes and repo hygiene — DONE
@@ -85,37 +91,21 @@ See DEVLOG 2026-07-14.
 
 ## Open, ready to hand off
 
-**Work order (owner decision 2026-07-15 evening, do these in sequence, no picking):**
+**Remaining work order (owner decision 2026-07-15 evening, do these in sequence, no picking):**
 
-1. FIX-PACK
-2. DAILY-PULSE backend (confirm daily_extended contract, daily fact table, ingest)
-3. DAILY-PULSE frontend (last-night view, becomes the landing page)
-4. HOTEL-WORKSPACE (fold Outlook default-landing work into the new tab structure)
-5. CPOR-EXPLORER (UI only; backend is done)
-6. STR-WEEKLY-TAB (blocked until the revenue manager's tool arrives; design follows it)
-7. SCHEDULER
-8. HOSTING
+1. DAILY-PULSE backend (confirm daily_extended contract, daily fact table, ingest)
+2. DAILY-PULSE frontend (last-night view, becomes the landing page)
+3. HOTEL-WORKSPACE (fold Outlook default-landing work into the new tab structure)
+4. CPOR-EXPLORER (UI only; backend is done)
+5. STR-WEEKLY-TAB (blocked until the revenue manager's tool arrives; design follows it)
+6. SCHEDULER
+7. HOSTING
 
 HE-ACCESS stays externally blocked. CONTEXT-NOTES and MCP-LAYER are stage two.
 Any dashboard redesign beyond these packages is an owner workshop discussion,
 not an agent task.
 
-### FIX-PACK - Code review fixes from 2026-07-15 - TODO (do first)
-- **Goal:** clear the known small defects before feature work.
-- **Scope, all four:**
-  1. `dashboard.js outlookSignal`: a null variance currently coerces to 0 and
-     renders green. Missing budget must render as a neutral "no data" state, and
-     the color rule should use dollar variances so a negative budget GOP month
-     cannot show a false red or green.
-  2. Hide the API access button when the server has no ADMIN_TOKEN configured
-     (add a tiny config endpoint or template flag); the 401 dialog already
-     covers the protected case.
-  3. `query.scorecard_history` runs one query per month; make it a single query.
-  4. Gate `/mockups` behind an env flag so it does not ship when hosted.
-- **Done when:** all four are fixed with tests where applicable and a browser
-  check of the outlook tab edge cases (null budget, negative budget GOP).
-
-### DAILY-PULSE - Last-night rooms performance view - TODO (after FIX-PACK)
+### DAILY-PULSE - Last-night rooms performance view - TODO (do next)
 - **Goal:** answer the owner's daily question: rooms sold last night, at what
   rate, versus forecast and budget. See docs/DASHBOARD_WORKSHOP.md "Owner
   direction 2026-07-15".

@@ -51,25 +51,17 @@ def scorecard(year, month, hotel_id=None):
 
 def scorecard_history(year, hotel_id=None):
     """Return every scorecard month in a year for portfolio trend views."""
-    sql = "SELECT * FROM vw_scorecard WHERE year = ? AND month = ?"
+    sql = "SELECT * FROM vw_scorecard WHERE year = ?"
+    params = [year]
     if hotel_id is not None:
         sql += " AND hotel_id = ?"
-    sql += " ORDER BY hotel_name, hotel_id"
+        params.append(hotel_id)
+    sql += " ORDER BY month, hotel_name, hotel_id"
 
     con = storage.connect(read_only=True)
     con.row_factory = sqlite3.Row
     try:
-        months = con.execute("""
-            SELECT month FROM vw_reporting_periods
-            WHERE year = ? ORDER BY month
-        """, (year,)).fetchall()
-        rows = []
-        for month_row in months:
-            params = [year, month_row["month"]]
-            if hotel_id is not None:
-                params.append(hotel_id)
-            rows.extend(dict(row) for row in con.execute(sql, params).fetchall())
-        return rows
+        return [dict(row) for row in con.execute(sql, params).fetchall()]
     finally:
         con.close()
 

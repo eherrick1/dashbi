@@ -15,6 +15,10 @@ const money2 = (value) => value == null ? "--" : Number(value).toLocaleString("e
 const signedNumber = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${number(value)}`;
 const signedCurrency = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${currency(value)}`;
 const signedPercent = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${percent(value)}`;
+const outlookVarianceText = (label, budget, variancePercent, varianceDollars) => {
+  const usePercent = Number(budget) > 0 && variancePercent != null;
+  return `${label} ${usePercent ? signedPercent(variancePercent) : signedCurrency(varianceDollars)}`;
+};
 const average = (rows, key) => {
   const values = rows.map((row) => Number(row[key])).filter(Number.isFinite);
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
@@ -369,9 +373,16 @@ async function loadOutlook() {
 }
 
 function outlookSignal(row) {
-  const revenue = Number(row.revenue_variance_percent);
-  const gop = Number(row.gop_variance_percent);
-  if (revenue <= -.04 || gop <= -.06) return "bad";
+  const required = [
+    row.budget_revenue, row.budget_gop,
+    row.revenue_variance, row.gop_variance,
+  ];
+  if (required.some((value) => value == null || !Number.isFinite(Number(value)))) {
+    return "no-data";
+  }
+  const revenue = Number(row.revenue_variance);
+  const gop = Number(row.gop_variance);
+  if (revenue < 0 && gop < 0) return "bad";
   if (revenue < 0 || gop < 0) return "watch";
   return "good";
 }
@@ -425,10 +436,23 @@ function renderOutlook() {
       const td = document.createElement("td");
       if (!row) { td.textContent = "--"; tr.append(td); return; }
       const button = document.createElement("button");
-      button.type = "button"; button.className = `outlook-value ${outlookSignal(row)}`;
-      const revenue = document.createElement("span"); revenue.textContent = `Rev ${signedPercent(row.revenue_variance_percent)}`;
-      const gop = document.createElement("span"); gop.textContent = `GOP ${signedPercent(row.gop_variance_percent)}`;
-      button.append(revenue, gop);
+      const signal = outlookSignal(row);
+      button.type = "button"; button.className = `outlook-value ${signal}`;
+      if (signal === "no-data") {
+        const missing = document.createElement("span");
+        missing.textContent = "No budget data";
+        button.append(missing);
+      } else {
+        const revenue = document.createElement("span");
+        revenue.textContent = outlookVarianceText(
+          "Rev", row.budget_revenue, row.revenue_variance_percent, row.revenue_variance
+        );
+        const gop = document.createElement("span");
+        gop.textContent = outlookVarianceText(
+          "GOP", row.budget_gop, row.gop_variance_percent, row.gop_variance
+        );
+        button.append(revenue, gop);
+      }
       button.addEventListener("click", () => openHotelDetail(row.hotel_id, row.month));
       td.append(button); tr.append(td);
     });
@@ -563,7 +587,8 @@ el("closeHotelDetail").addEventListener("click", () => {
   url.searchParams.delete("month");
   window.history.replaceState({}, "", url);
 });
-el("authButton").addEventListener("click", () => el("authDialog").showModal());
+const authButton = el("authButton");
+if (authButton) authButton.addEventListener("click", () => el("authDialog").showModal());
 el("cancelAuth").addEventListener("click", () => el("authDialog").close());
 el("authForm").addEventListener("submit", (event) => {
   event.preventDefault(); state.token = el("tokenInput").value.trim();

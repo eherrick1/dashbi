@@ -170,6 +170,27 @@ class ScorecardQueryTest(unittest.TestCase):
         self.assertEqual(1, len(query.scorecard(2025, 6, hotel_id)))
         self.assertEqual([], query.scorecard(2025, 6, hotel_id + 1))
 
+    def test_scorecard_history_reads_the_year_with_one_query(self):
+        storage.upsert_financial([
+            financial_row(2025, "actual", "TOTOPRV", amt=1300, month=7),
+            financial_row(2025, "budget", "TOTOPRV", amt=1250, month=7),
+            financial_row(2025, "forecast", "TOTOPRV", amt=1325, month=7),
+        ])
+        storage.set_period_status(2025, 7, "certified_actual", "test close")
+
+        statements = []
+        connection = storage.connect(read_only=True)
+        connection.set_trace_callback(statements.append)
+        with mock.patch("wrightbi.query.storage.connect", return_value=connection):
+            rows = query.scorecard_history(2025)
+
+        selects = [
+            statement for statement in statements
+            if statement.lstrip().upper().startswith("SELECT")
+        ]
+        self.assertEqual([6, 7], sorted({row["month"] for row in rows}))
+        self.assertEqual(1, len(selects))
+
     def test_cpor_catalog_and_weighted_multi_month_range(self):
         rows = []
         for month, actual_cost, budget_cost, actual_rooms, budget_rooms in (

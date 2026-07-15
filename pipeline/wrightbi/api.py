@@ -39,7 +39,10 @@ def _date_arg(name, required=False):
 
 def create_app(test_config=None):
     app = Flask(__name__)
-    app.config.from_mapping(ADMIN_TOKEN=os.environ.get("ADMIN_TOKEN", ""))
+    app.config.from_mapping(
+        ADMIN_TOKEN=os.environ.get("ADMIN_TOKEN", ""),
+        MOCKUPS_ENABLED=os.environ.get("WRIGHTBI_MOCKUPS", "") == "1",
+    )
     if test_config:
         app.config.update(test_config)
 
@@ -79,10 +82,16 @@ def create_app(test_config=None):
 
     @app.get("/")
     def dashboard():
-        return render_template("dashboard.html")
+        return render_template(
+            "dashboard.html",
+            auth_enabled=bool(app.config.get("ADMIN_TOKEN")),
+        )
 
     @app.get("/mockups")
     def dashboard_mockups():
+        if not app.config.get("MOCKUPS_ENABLED"):
+            return jsonify({"error": {"code": "not_found",
+                                      "message": "Mockups are disabled."}}), 404
         initial_view = request.args.get("view", "outlook")
         if initial_view not in {"outlook", "risk", "cpor"}:
             initial_view = "outlook"

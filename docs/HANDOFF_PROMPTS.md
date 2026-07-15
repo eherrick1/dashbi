@@ -7,8 +7,17 @@ noted in each and in `BACKLOG.md`.
 
 ## Current checkpoint: fixed work order, July 15, 2026
 
-Use this prompt first in the next session. It reflects the repo at commit 6ca147e
-plus the July 15 handoff updates. The owner has set a fixed work order; do not
+### Live coordination checkpoint: FIX-PACK complete
+
+FIX-PACK is complete as of July 15, 2026. All 43 tests pass, and a synthetic browser
+check verified the missing-budget and negative-budget GOP Outlook cases. The next
+required package is DAILY-PULSE backend. Claim it in BACKLOG before editing.
+
+A pre-existing `.env.example` change adds empty STR password placeholders. It contains
+no secrets and is intentionally kept separate from FIX-PACK history.
+
+Use this prompt first in the next session. It reflects current master plus the July 15
+handoff updates. The owner has set a fixed work order; do not
 offer alternatives or ask the owner to choose priorities. Older prompts below are
 historical.
 
@@ -23,17 +32,20 @@ State as of July 15, 2026:
   scores, and sales pace are loaded for 2024 through 2026. STR arrives as emailed
   password-protected Excel star reports; the adapter, fact_market (week, mtd,
   month, ytd), and a full backload of 62 files (June 2025 through July 2026) are
-  done. A Power Automate flow drops new star files into sample.data/str/;
+  done. The owner is building a Power Automate flow to drop new star files into
+  sample.data/str/.
   `python -m wrightbi.cli ingest-str-dir ../sample.data/str` loads them.
 - The 11-point scorecard is complete: financial 7 points plus RevPAR index,
   RevPAR index change, intent to recommend, and stay score.
-- Hotel Effectiveness remains blocked on vendor support (ticket 844973).
-- 41 tests pass: `python -m pytest -q` from pipeline/.
+- Hotel Effectiveness API access carries an added fee that the owner declined. Do not
+  scrape the MFA login. Check ProfitSword RevSync or Labor Sync first, then scheduled
+  HE report exports. Ticket 844973 matters only if paid API access is reconsidered.
+- 43 tests pass: `python -m pytest -q` from pipeline/.
 - STR passwords live in pipeline/.env; never commit .env, config.json, the
   database, star files, or transcripts (already gitignored).
 
-Work the BACKLOG order exactly: FIX-PACK, then DAILY-PULSE backend, then
-DAILY-PULSE frontend, then HOTEL-WORKSPACE, then CPOR-EXPLORER UI, then
+FIX-PACK is complete. Work the remaining BACKLOG order exactly: DAILY-PULSE backend,
+then DAILY-PULSE frontend, then HOTEL-WORKSPACE, then CPOR-EXPLORER UI, then
 STR-WEEKLY-TAB (only if its blocker cleared), then SCHEDULER, then HOSTING.
 Read docs/DASHBOARD_WORKSHOP.md "Owner direction 2026-07-15" before any UI
 work; it defines the cadence-based structure (daily pulse, weekly market,

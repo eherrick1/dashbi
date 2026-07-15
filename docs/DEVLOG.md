@@ -5,6 +5,51 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ---
 
+## 2026-07-15 (FIX-PACK complete)
+
+### Dashboard defects cleared before feature work
+- Outlook cell status now follows revenue and GOP dollar-variance signs. Missing
+  budget inputs are neutral. Zero or negative budgets use dollar labels so an
+  improving negative GOP budget reads, for example, `GOP +$20` instead of a
+  directionally misleading negative percentage.
+- The API access button is rendered only when ADMIN_TOKEN is configured, and browser
+  startup tolerates its absence. `/mockups` is disabled by default and can be enabled
+  only with WRIGHTBI_MOCKUPS=1. Scorecard history now executes one annual query.
+- Added API/template and query regression coverage. Installed the declared STR
+  decryption dependency in the local Python environment. All 43 tests pass, along
+  with JavaScript syntax, Python compile, diff, and added-prose checks.
+- Browser-checked a temporary two-hotel database without touching the live store.
+  The null-budget cell was neutral, the improving negative-budget GOP cell was
+  favorable with a dollar label, and the dashboard loaded without an auth button.
+- FIX-PACK is DONE. DAILY-PULSE backend is the next required package.
+
+## 2026-07-15 (FIX-PACK implementation checkpoint)
+
+### Four fixes implemented; full verification still in progress
+- Outlook status now uses revenue and GOP dollar-variance signs. Missing budget
+  inputs render a neutral "No budget data" state, including budget-zero and negative
+  budget GOP cases without percentage-driven color errors.
+- The API access button is omitted when ADMIN_TOKEN is unset, and dashboard startup
+  now tolerates the omitted element. Mockups are disabled unless
+  WRIGHTBI_MOCKUPS=1. Scorecard history now reads a full year with one query.
+- Removed the interrupted, unwired Outlook attention markup and restored the stable
+  policy and table shell. Added route, template, and query regression tests plus
+  README and ARCHITECTURE notes.
+- JavaScript and Python syntax checks pass. The focused API and query suite passes
+  27 tests. Full dependency installation, full suite, and browser edge-case checks
+  remain before FIX-PACK can be marked done.
+
+## 2026-07-15 (FIX-PACK recovery in progress)
+
+### Interrupted dashboard work claimed by /root
+- Claimed FIX-PACK in BACKLOG before editing shared code. The working tree already
+  contained partial changes for the API access button, mockup route gate, history
+  query, outlook shell markup, and STR environment placeholders.
+- The current integration defect is that the API access button can be omitted from
+  the HTML while dashboard.js still requires it, which stops initial data loading.
+- Other agents should not edit the FIX-PACK files until the backlog item is released
+  or marked done. The live resume state is also recorded in HANDOFF_PROMPTS.md.
+
 ## 2026-07-15 (STR star report adapter)
 
 ### Historical STR backload complete

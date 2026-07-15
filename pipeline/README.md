@@ -102,6 +102,10 @@ filters. It also
 shows the accounting basis, financial exceptions, portfolio summaries, and a year
 trend. No frontend build step is required.
 
+Illustrative design mockups are disabled by default and are never needed by the
+production dashboard. For local design work only, set `WRIGHTBI_MOCKUPS=1` in the
+Flask process environment before starting the server, then open `/mockups`.
+
 Endpoints are `GET /healthz`, `GET /api/v1/hotels`, `GET /api/v1/periods`,
 `GET /api/v1/outlook`, `GET /api/v1/cpor/items`,
 `GET /api/v1/cpor?year=2026&start_month=7&end_month=9&item_tag=TOTRMEX`, and
