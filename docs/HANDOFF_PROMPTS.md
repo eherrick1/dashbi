@@ -5,52 +5,50 @@ prompt points at the repo docs and enforces the logging protocol, so the worker 
 oriented and records what they do. Work these roughly top to bottom; dependencies are
 noted in each and in `BACKLOG.md`.
 
-## Current checkpoint: resume CPOR and dashboard navigation
+## Current checkpoint: fixed work order, July 15, 2026
 
-Use this prompt first in the next session. It reflects the working tree at the end of
-July 14, 2026. Older prompts below are historical and their packages may already be
-complete.
+Use this prompt first in the next session. It reflects the repo at commit 6ca147e
+plus the July 15 handoff updates. The owner has set a fixed work order; do not
+offer alternatives or ask the owner to choose priorities. Older prompts below are
+historical.
 
 ```
-You are resuming work in the Wright.BI repo. Read AGENTS.md first, then read
-docs/ARCHITECTURE.md, the newest entry in docs/DEVLOG.md, and CPOR-EXPLORER plus
-HOTEL-WORKSPACE in docs/BACKLOG.md. Follow the mandatory logging protocol and claim
-CPOR-EXPLORER before editing.
+You are resuming work in the Wright.BI repo (github.com/eherrick1/dashbi, private,
+branch master). Read AGENTS.md first, then docs/ARCHITECTURE.md, the two newest
+entries in docs/DEVLOG.md, and the "Work order" section at the top of the open
+items in docs/BACKLOG.md. Follow the mandatory logging protocol.
 
-The last session stopped at a stable checkpoint. The CPOR backend is implemented in
-pipeline/wrightbi/query.py and pipeline/wrightbi/api.py:
-- GET /api/v1/cpor/items returns the searchable amount-bearing item catalog.
-- GET /api/v1/cpor accepts year, start_month, end_month, repeated item_tag, and an
-  optional hotel_id.
-- Multi-month CPOR is weighted correctly as total selected costs divided by total
-  occupied rooms, not an average of monthly CPOR values.
-- A total item cannot be combined with another item because that can double count.
-- Curated common choices include rooms totals, cleaning supplies, guest supplies,
-  laundry, linen, and operating supplies.
-- Backend and API tests pass. Run `python -m unittest discover -s tests -v` from
-  pipeline to verify before continuing.
+State as of July 15, 2026:
+- All four sources are designed; three are live. ProfitSword financials, GSS guest
+  scores, and sales pace are loaded for 2024 through 2026. STR arrives as emailed
+  password-protected Excel star reports; the adapter, fact_market (week, mtd,
+  month, ytd), and a full backload of 62 files (June 2025 through July 2026) are
+  done. A Power Automate flow drops new star files into sample.data/str/;
+  `python -m wrightbi.cli ingest-str-dir ../sample.data/str` loads them.
+- The 11-point scorecard is complete: financial 7 points plus RevPAR index,
+  RevPAR index change, intent to recommend, and stay score.
+- Hotel Effectiveness remains blocked on vendor support (ticket 844973).
+- 41 tests pass: `python -m pytest -q` from pipeline/.
+- STR passwords live in pipeline/.env; never commit .env, config.json, the
+  database, star files, or transcripts (already gitignored).
 
-The interrupted HTML and CSS experiment was removed before handoff, so the existing
-dashboard remains stable. Next, build the production CPOR Explorer in dashboard.html,
-dashboard.css, and dashboard.js. It needs common-choice buttons, search across the full
-catalog, selected-item chips, From and Through month controls, weighted portfolio
-summary, and an all-hotel table with current or forecast dollars, budget dollars,
-CPOR, variance percentage, prior-year CPOR, and occupied rooms. A hotel row should
-open the shared hotel detail.
+Work the BACKLOG order exactly: FIX-PACK, then CPOR-EXPLORER UI, then
+HOTEL-WORKSPACE, then SCHEDULER, then HOSTING. Claim each item in BACKLOG before
+editing, finish each with the full test suite, a browser check for UI work, a
+DEVLOG entry, and a git commit with a clear message. Push to origin when the
+owner confirms.
 
-After CPOR is visually checked, mark CPOR-EXPLORER DONE. Then claim HOTEL-WORKSPACE
-and add From and Through month controls to hotel detail. Aggregate revenue, GOP,
-margin, rooms, and rooms CPOR across the selected range, while retaining the monthly
-table. Finally make Hotel Outlook the default landing page and the first tab. Preserve
-bookmarkable view, hotel, and month-range URL state.
+Environment warnings that cost hours if ignored (all in AGENTS.md and DEVLOG):
+run on local disk or copy the SQLite db to a local temp path via WRIGHTBI_DB and
+copy back with an md5 check; if Python behaves as if code is old, clear or
+redirect __pycache__; verify any file you write landed intact (the synced folder
+can truncate writes).
 
 Run Flask from the pipeline directory:
-  cd C:\Users\edwar\Wright.BI\pipeline
+  cd pipeline
   python -m flask --app wrightbi.api run --port 5087
 
-Do not commit credentials, config.json, the database, or token cache. Finish with the
-full test suite, a browser check, a DEVLOG entry, BACKLOG status updates, and any
-needed ARCHITECTURE or README changes. Do not use em dashes in repo prose.
+Do not use em dashes in repo prose. Keep SQL portable per ARCHITECTURE.
 ```
 
 ---

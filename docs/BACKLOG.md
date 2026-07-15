@@ -85,6 +85,33 @@ See DEVLOG 2026-07-14.
 
 ## Open, ready to hand off
 
+**Work order (owner decision 2026-07-15, do these in sequence, no picking):**
+
+1. FIX-PACK
+2. CPOR-EXPLORER (UI only; backend is done)
+3. HOTEL-WORKSPACE (includes making Hotel Outlook the default landing page)
+4. SCHEDULER
+5. HOSTING
+
+HE-ACCESS stays externally blocked. CONTEXT-NOTES and MCP-LAYER are stage two.
+Any dashboard redesign beyond these packages is an owner workshop discussion,
+not an agent task.
+
+### FIX-PACK - Code review fixes from 2026-07-15 - TODO (do first)
+- **Goal:** clear the known small defects before feature work.
+- **Scope, all four:**
+  1. `dashboard.js outlookSignal`: a null variance currently coerces to 0 and
+     renders green. Missing budget must render as a neutral "no data" state, and
+     the color rule should use dollar variances so a negative budget GOP month
+     cannot show a false red or green.
+  2. Hide the API access button when the server has no ADMIN_TOKEN configured
+     (add a tiny config endpoint or template flag); the 401 dialog already
+     covers the protected case.
+  3. `query.scorecard_history` runs one query per month; make it a single query.
+  4. Gate `/mockups` behind an env flag so it does not ship when hosted.
+- **Done when:** all four are fixed with tests where applicable and a browser
+  check of the outlook tab edge cases (null budget, negative budget GOP).
+
 ### CPOR-EXPLORER - Selectable line-item CPOR - TODO (backend checkpoint complete)
 - **Goal:** restore flexible cost selection with safe item-tag identity and hotel
   comparisons.
