@@ -1250,11 +1250,9 @@ el("cancelAuth").addEventListener("click", () => el("authDialog").close());
 el("authForm").addEventListener("submit", (event) => {
   event.preventDefault(); state.token = el("tokenInput").value.trim();
   localStorage.setItem("wrightbiToken", state.token); sessionStorage.removeItem("wrightbiToken"); el("authDialog").close();
-  if (state.view === "daily") loadDaily();
-  else if (state.view === "pace") setupPace();
-  else if (state.view === "outlook") loadOutlook();
-  else if (state.view === "cpor") setupCpor();
-  else loadDashboard();
+  // Reboot the app so the bootstrap fetches (periods, hotels) that failed
+  // before sign-in run again with the token. The URL preserves the view.
+  window.location.reload();
 });
 
 Promise.all([api("/api/v1/periods"), api("/api/v1/hotels")]).then(([periods, hotels]) => {
