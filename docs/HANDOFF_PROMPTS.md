@@ -32,8 +32,12 @@ State as of July 15, 2026:
 - STR passwords live in pipeline/.env; never commit .env, config.json, the
   database, star files, or transcripts (already gitignored).
 
-Work the BACKLOG order exactly: FIX-PACK, then CPOR-EXPLORER UI, then
-HOTEL-WORKSPACE, then SCHEDULER, then HOSTING. Claim each item in BACKLOG before
+Work the BACKLOG order exactly: FIX-PACK, then DAILY-PULSE backend, then
+DAILY-PULSE frontend, then HOTEL-WORKSPACE, then CPOR-EXPLORER UI, then
+STR-WEEKLY-TAB (only if its blocker cleared), then SCHEDULER, then HOSTING.
+Read docs/DASHBOARD_WORKSHOP.md "Owner direction 2026-07-15" before any UI
+work; it defines the cadence-based structure (daily pulse, weekly market,
+monthly outlook) the owner chose. Claim each item in BACKLOG before
 editing, finish each with the full test suite, a browser check for UI work, a
 DEVLOG entry, and a git commit with a clear message. Push to origin when the
 owner confirms.

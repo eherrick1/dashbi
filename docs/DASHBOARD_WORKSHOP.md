@@ -244,3 +244,43 @@ database and must not be used for operating decisions.
   confirmation rather than claiming that a GM failed to update.
 - Implementation order is Hotel Outlook and core detail, then CPOR Explorer, then
   Portfolio Risk.
+
+
+## Owner direction 2026-07-15: organize the dashboard by cadence
+
+Live review of the running dashboard produced the clearest statement yet of what
+the owner wants. The dashboard should be organized around three operating
+rhythms, not around data sources or legacy Power BI pages.
+
+### Daily pulse (new, highest value)
+
+The owner's daily question is: how many rooms did we sell last night, at what
+rate, and how does that compare to forecast and budget. The model is the
+ProfitSword Room Stats report: per hotel and day, available rooms, occupied
+rooms, occupancy %, ADR, RevPAR, and rooms revenue, each against primary
+forecast and budget with variances. The default view is last night (and maybe
+the trailing few days), not the whole month; the month grid is the drilldown
+when a night looks wrong.
+
+Backend prerequisite: the ProfitSword `daily_extended` endpoint is configured
+but unused. Its payload shape must be confirmed against a live pull, then a
+daily fact table added (same scenario-stamping approach as monthly). Comparing
+actual vs forecast daily requires pulling both datasets at day grain.
+
+### Weekly market view (STR tab)
+
+STR is a weekly rhythm and deserves its own tab. `fact_market` already holds
+weekly index rows for all 13 properties (June 2025 forward). The owner's revenue
+manager has a tool built on this data that the team uses for diagnosis; the
+owner is getting a copy, and the tab design should follow it rather than be
+invented fresh. Intent: show how every hotel is doing on index at a glance and
+expose trends, now connectable to the financial data for cause-and-effect
+reading.
+
+### Monthly outlook (built, becomes the anchor for month-scale questions)
+
+The Hotel Outlook matrix plus hotel drilldown reviewed well and stays as the
+month-grain view. Confirmed changes from the live review: it should be the
+landing page, the one-month horizon wastes width, the legacy Scorecard, CPOR,
+Rooms labor, and Data tabs should collapse into one monthly detail view, and the
+drilldown should surface RevPAR index and guest scores now that they are loaded.

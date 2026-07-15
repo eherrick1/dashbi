@@ -85,13 +85,16 @@ See DEVLOG 2026-07-14.
 
 ## Open, ready to hand off
 
-**Work order (owner decision 2026-07-15, do these in sequence, no picking):**
+**Work order (owner decision 2026-07-15 evening, do these in sequence, no picking):**
 
 1. FIX-PACK
-2. CPOR-EXPLORER (UI only; backend is done)
-3. HOTEL-WORKSPACE (includes making Hotel Outlook the default landing page)
-4. SCHEDULER
-5. HOSTING
+2. DAILY-PULSE backend (confirm daily_extended contract, daily fact table, ingest)
+3. DAILY-PULSE frontend (last-night view, becomes the landing page)
+4. HOTEL-WORKSPACE (fold Outlook default-landing work into the new tab structure)
+5. CPOR-EXPLORER (UI only; backend is done)
+6. STR-WEEKLY-TAB (blocked until the revenue manager's tool arrives; design follows it)
+7. SCHEDULER
+8. HOSTING
 
 HE-ACCESS stays externally blocked. CONTEXT-NOTES and MCP-LAYER are stage two.
 Any dashboard redesign beyond these packages is an owner workshop discussion,
@@ -111,6 +114,33 @@ not an agent task.
   4. Gate `/mockups` behind an env flag so it does not ship when hosted.
 - **Done when:** all four are fixed with tests where applicable and a browser
   check of the outlook tab edge cases (null budget, negative budget GOP).
+
+### DAILY-PULSE - Last-night rooms performance view - TODO (after FIX-PACK)
+- **Goal:** answer the owner's daily question: rooms sold last night, at what
+  rate, versus forecast and budget. See docs/DASHBOARD_WORKSHOP.md "Owner
+  direction 2026-07-15".
+- **Backend scope:** confirm the ProfitSword `daily_extended` payload with a live
+  single-day pull (endpoint already in config), add a day-grain fact table with
+  scenario stamping (actual, budget, forecast) mirroring fact_financial, an
+  ingest CLI with window-replace idempotency, and a query/API contract for per
+  hotel-day rooms, occupancy, ADR, RevPAR, and revenue with forecast and budget
+  variances.
+- **Frontend scope:** a Daily tab that opens on last night across all active
+  hotels, allows a trailing-days view, and drills into the day-by-day month grid
+  for one hotel. This becomes the landing page.
+- **Done when:** the owner can open the dashboard in the morning and see last
+  night's rooms, rate, and variance per hotel without touching a filter.
+
+### STR-WEEKLY-TAB - Weekly market index view - BLOCKED (waiting on an artifact)
+- **Goal:** a weekly STR tab showing every hotel's index performance and trends,
+  used as a diagnosing tool alongside the financial data.
+- **Blocker:** the revenue manager's existing STR tool is the design reference.
+  Owner is obtaining a copy; do not invent a design before it arrives.
+- **Data:** already loaded. `fact_market` week grain holds occupancy, ADR, and
+  RevPAR values, comp set values, indexes, index changes, and ranks per hotel
+  week since June 2025.
+- **Done when:** weekly index performance and trend lines are visible per hotel
+  and portfolio-wide, and the tab reads only from the query layer.
 
 ### CPOR-EXPLORER - Selectable line-item CPOR - TODO (backend checkpoint complete)
 - **Goal:** restore flexible cost selection with safe item-tag identity and hotel
