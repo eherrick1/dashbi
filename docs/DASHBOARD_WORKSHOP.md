@@ -292,3 +292,25 @@ where the issue lives. Consequences: the daily pulse and monthly outlook are the
 signal layer; CPOR and labor views are dig-in comparison tools reached after a
 flag, always hotel side by side; the legacy Data tab is retired because the
 drilldowns replaced it.
+
+### Personas, not just cadences (owner, 2026-07-15 evening)
+
+Different users enter the funnel at different heights. The CEO wants the highest
+level: what is wrong that deserves attention, nothing more. The owner works at
+the daily and diagnostic levels. Others (revenue manager, accounting) have their
+own specifics. Implications, without over-engineering user accounts yet:
+
+- The landing view should be an exception-first summary that works for the CEO
+  reading it in ten seconds, with everything else one click deeper.
+- Saved or role-default views are a future concept; a URL-state bookmark per
+  person (already supported) is the stage-one version.
+- Do not design one screen that tries to serve everyone at once.
+
+### CPOR grouping confirmed; P&L structure is the mapping source
+
+The owner specifically praised selecting collections (Rooms, Food and Beverage)
+and then drilling to specific items. The department grouping the workshop called
+"when a reliable mapping is available" is now sourced: the owner's P&Ls and GLs
+(Dropbox, copies being provided) show how accounts roll up into departments and
+how the owner is used to reading them. Build the item-tag-to-department mapping
+from those statements rather than guessing from ProfitSword descriptions.
