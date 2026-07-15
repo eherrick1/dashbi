@@ -21,7 +21,7 @@ in one of them. Update this doc when the design changes.
   ProfitSword   ---->  profitsword.py  ---\
   Hotel Eff.    ---->  hotel_effect..py ----> normalized SQLite --> query/view layer
   STR (future)  ---->  (str.py)         --/    (fact + dim)          |    |
-  Guest (future)---->  (guest.py)       -/                           v    v
+  ProfitSword GSS -->  profitsword.py   -/                           v    v
                                                                   web UI  MCP server
 ```
 
@@ -46,12 +46,18 @@ is what lets sources, storage, and presentation be worked on independently.
 
 | Table | Source | Grain | Key |
 |-------|--------|-------|-----|
-| `dim_hotel` | all | one property | `hotel_id`; unique `profitsword_site_tag`; unique-when-present `he_location_id`; carries `str_id` |
+| `dim_hotel` | all | one property | `hotel_id`; unique `profitsword_site_tag`; unique-when-present `he_location_id`; carries `str_id` and explicit `is_active` portfolio scope |
+| `reporting_period_status` | accounting control | one portfolio month | year + month; status is `open` or `certified_actual` |
+| `forecast_freshness` | pipeline control | site + forecast month | content fingerprint, row count, last observed time, and last detected change time |
 | `fact_financial` | ProfitSword | site + item_tag + year + month + scenario | that 5-tuple (upsert) |
+| `fact_guest_score` | ProfitSword GSS | site + year + month + metric | that 4-tuple (upsert) |
+| `fact_sales_pace` | ProfitSword SalesPaceRooms | site + as-of date + stay date + status | that 4-tuple; booking details are aggregated before storage |
+| `sales_pace_load` | pipeline control | site + as-of date + requested stay window | records complete snapshot coverage, including zero-row responses |
 | `dim_employee` | HE GetEmployees | location + employee | `he_location_id` + `eeid1` (upsert) |
 | `fact_labor` | HE GetLabor | shift/day detail | window-replace by location + date |
 | `fact_revenue` | HE GetRevenue | location + date + variable | window-replace |
 | `fact_cleans` | HE GetCleans | location + date + employee | window-replace |
+| `fact_market` | STR star files | STR property + grain (`week`/`mtd`/`month`) + period window | str_number + grain + period_start + period_end (upsert); values keep source units (percent numbers, base-100 index points) |
 | `raw_pull` | all | one API call | audit log of every pull |
 
 Schema lives in `pipeline/wrightbi/storage.py` (`SCHEMA` string). To move to Postgres
@@ -59,8 +65,10 @@ later, reimplement `connect()` and the few SQLite-specific clauses; the shape ho
 
 ## Source: ProfitSword (financials)
 
-- Auth: username + password generates a 60-minute Bearer token. The adapter caches it
-  on disk and refreshes with a 5-minute safety buffer, so callers never juggle tokens.
+- Auth: username + password are sent as an OAuth password grant to the tenant's
+  `/PS-Handlers/token` endpoint. The returned access token is sent in the
+  `access_token` query parameter and Bearer header. The adapter caches it on disk and
+  refreshes with a 5-minute safety buffer, so callers never juggle tokens.
 - Endpoint of record: `monthly extended` (also `daily extended` for day grain).
 - **No scenario field in the payload.** Scenario is derived from which `datasetId` you
   request and stamped by the adapter: actual = `-3`, budget = `2`, forecast = `1`.
@@ -73,6 +81,22 @@ later, reimplement `connect()` and the few SQLite-specific clauses; the shape ho
   `TOTRMPY` (rooms labor). One hotel-month returns ~320 rows if you pull everything.
   Actabl can build an "item list" ID limited to the tags we need; set it in config as
   `scorecard_item_list_id` and payloads shrink from ~320 rows to ~5.
+- Each complete forecast ingest calculates a stable content fingerprint per hotel and
+  month. `forecast_freshness` advances `last_seen_at` on every pull and advances
+  `last_changed_at` only when normalized content changes. This supports a Thursday
+  refresh expectation for the current month plus the following two months without
+  storing full historical forecasts. It proves that data changed, not which user
+  reviewed or saved it.
+- ProfitSword also consolidates brand guest surveys through the authenticated GSS
+  endpoint. `fact_guest_score` stores monthly score, response quantity, benchmark
+  score, and benchmark quantity by metric description. The scorecard uses `Primary
+  Metric - Intent to Recommend (Property)` and `Stay Score`.
+- `SalesPaceRooms` supplies booking-detail rooms and revenue for one site, a future
+  stay window (`BD` and `ED`), and a nightly `AsOfDate` snapshot. The pipeline
+  aggregates before storage and does not retain booking names, account names, or
+  sales-manager identity. Active on-the-books totals include only Definite and
+  Tentative statuses. Cancelled, Lost Business, Prospect, and Turned Down remain
+  available as status aggregates for future funnel analysis.
 
 ## Source: Hotel Effectiveness (labor, revenue, cleans, employees)
 
@@ -88,6 +112,24 @@ later, reimplement `connect()` and the few SQLite-specific clauses; the shape ho
 - Access requirement: the API user must be type `3rd Party Integration`, assigned to
   the hotels, with no department filters and wage visibility, or API Viewer will not
   appear. Our HE service user is `Wright.bi`.
+
+## Source: STR (market RevPAR index)
+
+- No self-serve API. Weekly and monthly star reports arrive by email as
+  password-protected Excel workbooks; weekly and monthly use different passwords
+  (`WRIGHTBI_STR_WEEKLY_PASSWORD` / `WRIGHTBI_STR_MONTHLY_PASSWORD` in `.env`).
+- The file is the source of record: `ingest-str-file <path>` decrypts in memory,
+  detects weekly vs monthly from the `*_YYYYMMDD.xlsx` name (day `00` is monthly),
+  and parses every per-hotel index sheet (Weekly Index, MTD Index, monthly
+  equivalents). Email auto-forwarding can automate delivery later without parser
+  changes.
+- Hotels join through the `str.hotels` crosswalk in config (STR# to ProfitSword
+  site tag). The adapter never creates `dim_hotel` rows; unmapped STR properties
+  are reported and skipped.
+- `vw_scorecard` reads month-grain rows only. Week and MTD grains are stored for
+  future outlook context. Score rules preserve the legacy DAX: RevPAR index >= 100
+  and index change >= 0.001 each score one point; missing months contribute zero.
+- STR data is licensed: star report files are gitignored (`sample.data/str/`).
 
 ## Adding a new source (STR, guest scores, anything)
 
@@ -114,12 +156,104 @@ from:
   handling for flat, positive, and negative revenue swings.
 - `Overall Score`: a 0 to 11 points model that sums pass/fail flags across revenue,
   GOP, labor CPOR, RevPAR index, and guest scores.
-- External inputs: RevPAR index comes from **STR**, guest scores (Intent to Recommend,
-  Stay Score) come from the **brands**. These are separate sources, not ProfitSword,
-  and merge on hotel + period.
+- External inputs: RevPAR index comes from **STR**. Intent to Recommend and Stay Score
+  are already consolidated across brands by the ProfitSword GSS endpoint and merge on
+  hotel + period through `fact_guest_score`.
 
-The query layer's job is to reproduce these in SQL views so the front end reads
-finished numbers. See BACKLOG item QUERY-LAYER.
+The query layer reproduces these in versioned SQL views so the front end reads
+finished numbers. The implementation is `pipeline/wrightbi/views.sql`, managed by
+`pipeline/wrightbi/query.py` and the `create-views` CLI command.
+
+### Query layer contract
+
+The views are staged so each concern has one boundary:
+
+| View | Contract |
+|------|----------|
+| `vw_financial_monthly` | one hotel-month with the five core tags pivoted into explicit actual, budget, and forecast inputs |
+| `vw_reporting_periods` | one loaded month with its accounting status and selected `actual` or `forecast` data basis |
+| `vw_sales_pace_daily` | privacy-minimized active rooms and revenue by hotel, snapshot, and future stay date, with definite and tentative components |
+| `vw_scorecard_periods` | one complete current scenario plus the same month's prior-year actual inputs |
+| `vw_scorecard_metrics` | revenue, GOP, margin, CPOR, flow-through, GOP efficiency, and comparison indexes |
+| `vw_scorecard` | stable API/UI row with component score flags, a 0 to 7 financial subtotal, and the final 0 to 11 score shape |
+
+All downstream readers should use `vw_scorecard` through the read-only functions in
+`query.py`. They should not recalculate measures or query facts directly.
+
+Scenario semantics are explicit. Raw actual, budget, and forecast values remain in
+separate columns. Score-driving `current_*` fields use actual only when accounting has
+marked the month `certified_actual`; an open or unclassified month uses the complete
+primary forecast scenario. This prevents a scorecard row from mixing partially booked
+actual revenue with forecast expenses or rooms. The switch is portfolio-wide at the
+month grain and is controlled with `set-period-status` or `certify-through`.
+
+Accounting normally certifies the prior month around the 15th, but the pipeline does
+not infer certification from the calendar. The explicit control records when the
+month was certified and allows reopening if accounting changes its decision. Daily
+actualized room information is a separate future daily or month-to-date presentation;
+it does not change the full-month scorecard basis. Historical forecast snapshots are
+out of scope. The store retains only the latest actual, budget, and primary forecast
+for each natural key.
+
+The STR RevPAR fields join from `fact_market` at month grain and stay `NULL` for
+months without a loaded monthly star. ProfitSword GSS supplies the two guest-score
+fields. Missing inputs
+contribute zero score points, matching DAX comparison behavior. `financial_score` and
+`financial_score_possible = 7` distinguish the currently testable subtotal from
+`overall_score_possible = 11`.
+
+## Read API
+
+`pipeline/wrightbi/api.py` is a thin Flask boundary over `query.py`. It exposes health,
+hotel filters, available periods with status and data basis, and scorecard rows. The
+API performs no measure math and contains no write endpoints. `ADMIN_TOKEN`, when set,
+protects `/api/*` with a
+Bearer token while leaving `/healthz` available to hosting probes. Local development
+can leave it unset. Gunicorn serves the same app on Cloud Run.
+
+`GET /api/v1/outlook` returns active hotel-month rows with actual-or-forecast current
+values, budget, dollar and percentage variances, margin, rooms, CPOR, and forecast
+freshness. Its policy metadata records Thursday refreshes, a three-month required
+window, a 14-day confirmation threshold, and `last_change_detected` timestamp
+semantics.
+
+Flexible CPOR uses two read endpoints. `GET /api/v1/cpor/items` returns distinct,
+amount-bearing ProfitSword items for active hotels, keyed by `item_tag` rather than
+description. `GET /api/v1/cpor` accepts a year, contiguous start and end months,
+repeated item tags, and an optional hotel. Current cost follows the certified-actual or
+open-forecast basis independently for each selected month. Multi-month CPOR is always
+`SUM(selected cost) / SUM(occupied rooms)` across the full range. Budget and prior-year
+actual use the same weighted rule. A total item must stand alone because combining it
+with another item can count component costs twice.
+
+## Web dashboard
+
+The stage-one web UI is served by the same Flask application at `/`. It uses semantic
+HTML, responsive CSS, and dependency-free JavaScript in `wrightbi/templates` and
+`wrightbi/static`. There is no separate frontend build or package manager. The UI
+reads only the versioned API and never opens SQLite directly.
+
+The four legacy Power BI pages map to Scorecard, CPOR, Rooms labor, and Data tabs.
+Period and property filters apply across them. The scorecard also adds a financial
+score trend and a financially defined exceptions filter. Period status is prominent
+so users can see whether `current_*` values mean certified actual or primary forecast.
+The selected period loads first; the year trend loads asynchronously through
+`GET /api/v1/scorecard/history` so it cannot delay the operating table.
+
+Booking pace is a fifth tab backed by explicit nightly SalesPaceRooms snapshots. It
+compares the same future stay window across two as-of dates and reports room and
+revenue pickup. `sales_pace_load` proves snapshot coverage even when the source returns
+zero bookings, so a full cancellation appears as negative pickup instead of vanishing.
+
+Hotel Outlook is a production tab backed by `/api/v1/outlook`. It defaults to the
+current month, lists the 11 explicitly active hotels, and keeps percentage cells
+compact for scanning. One month, Next 3, Rest of year, and Full year are available.
+Selecting a cell opens that hotel and month with revenue, GOP, budget and dollar
+variances, margin, occupied rooms, CPOR, and a full-year numeric table.
+
+When `ADMIN_TOKEN` is configured, the browser can submit it to the API access dialog.
+The token stays in tab-scoped `sessionStorage` and is attached only to `/api/*`
+requests. The HTML shell contains no scorecard data.
 
 ## Hosting target (design constraint, not current work)
 

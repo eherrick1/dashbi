@@ -1,0 +1,157 @@
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from wrightbi.sources import profitsword
+
+
+def adapter_config():
+    return {
+        "base_url": "https://tenant.example",
+        "username": "user",
+        "password": "password",
+        "endpoints": {
+            "token": "/PS-Handlers/token",
+            "monthly_extended": "/PS-Handlers/api/DataPortalv3/MonthlyExtended",
+            "gss": "/PS-Handlers/api/DataPortalv3/GSS",
+            "sales_pace_rooms": "/PS-Handlers/api/DataPortalv3/SalesPaceRooms",
+        },
+        "token_response_field": "access_token",
+        "default_site_group": "all",
+    }
+
+
+class ProfitSwordRequestTest(unittest.TestCase):
+    def test_placeholder_credentials_fail_before_request(self):
+        cfg = adapter_config()
+        cfg["username"] = "REPLACE_ME"
+        with mock.patch("requests.post") as post:
+            with self.assertRaisesRegex(RuntimeError, "not configured"):
+                profitsword.ProfitSword(cfg).token(force=True)
+        post.assert_not_called()
+
+    def test_token_uses_form_encoded_password_grant(self):
+        response = mock.Mock(ok=True)
+        response.json.return_value = {"access_token": "secret-token"}
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(
+            profitsword, "TOKEN_CACHE", os.path.join(temp, "token.json")
+        ), mock.patch("requests.post", return_value=response) as post:
+            token = profitsword.ProfitSword(adapter_config()).token(force=True)
+
+        self.assertEqual("secret-token", token)
+        post.assert_called_once_with(
+            "https://tenant.example/PS-Handlers/token",
+            data={
+                "grant_type": "password",
+                "username": "user",
+                "password": "password",
+            },
+            timeout=30,
+        )
+
+    def test_monthly_pull_matches_legacy_power_query_contract(self):
+        response = mock.Mock(ok=True, status_code=200)
+        response.json.return_value = [{"siteTag": "079"}]
+        adapter = profitsword.ProfitSword(adapter_config())
+        with mock.patch.object(adapter, "token", return_value="secret-token"), \
+                mock.patch("requests.get", return_value=response) as get:
+            records = adapter.pull(2025, begin_month=1, end_month=2, dataset_id=-3)
+
+        self.assertEqual([{"siteTag": "079"}], records)
+        _, kwargs = get.call_args
+        self.assertEqual({
+            "year": 2025,
+            "eyear": 2025,
+            "begmonth": 1,
+            "endmonth": 2,
+            "dataSetID": -3,
+            "includeTotals": "Y",
+            "includeZeroes": "N",
+            "siteGroup": "all",
+            "access_token": "secret-token",
+        }, kwargs["params"])
+        self.assertEqual(
+            {"Authorization": "Bearer secret-token"}, kwargs["headers"]
+        )
+
+    def test_monthly_error_does_not_include_token(self):
+        response = mock.Mock(ok=False, status_code=500)
+        adapter = profitsword.ProfitSword(adapter_config())
+        with mock.patch.object(adapter, "token", return_value="secret-token"), \
+                mock.patch("requests.get", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "HTTP 500") as raised:
+                adapter.pull(2025, begin_month=1, end_month=1)
+
+        self.assertNotIn("secret-token", str(raised.exception))
+
+    def test_guest_score_pull_uses_year_and_token(self):
+        response = mock.Mock(ok=True, status_code=200)
+        response.json.return_value = [{"period": 202501}]
+        adapter = profitsword.ProfitSword(adapter_config())
+        with mock.patch.object(adapter, "token", return_value="secret-token"), \
+                mock.patch("requests.get", return_value=response) as get:
+            records = adapter.pull_guest_scores(2025)
+
+        self.assertEqual([{"period": 202501}], records)
+        _, kwargs = get.call_args
+        self.assertEqual(
+            {"year": 2025, "access_token": "secret-token"}, kwargs["params"]
+        )
+
+    def test_guest_score_normalization(self):
+        rows = profitsword.ProfitSword(adapter_config()).normalize_guest_scores([{
+            "siteTag": "079", "siteName": "Test Hotel", "period": 202501,
+            "description": "Stay Score", "amount": 85, "quantity": 10,
+            "benchmark Amount": 80, "benchmark Quantity": 100,
+        }])
+
+        self.assertEqual(2025, rows[0]["year"])
+        self.assertEqual(1, rows[0]["month"])
+        self.assertEqual(85.0, rows[0]["score"])
+        self.assertEqual(80.0, rows[0]["benchmark_score"])
+
+    def test_sales_pace_pull_uses_snapshot_contract(self):
+        response = mock.Mock(ok=True, status_code=200)
+        response.json.return_value = [{"siteTag": "079"}]
+        adapter = profitsword.ProfitSword(adapter_config())
+        with mock.patch.object(adapter, "token", return_value="secret-token"), \
+                mock.patch("requests.get", return_value=response) as get:
+            records = adapter.pull_sales_pace_rooms(
+                "2026-08-01", "2026-08-31", "2026-07-14", "079"
+            )
+
+        self.assertEqual([{"siteTag": "079"}], records)
+        _, kwargs = get.call_args
+        self.assertEqual({
+            "BD": "2026-08-01", "ED": "2026-08-31",
+            "AsOfDate": "2026-07-14", "siteTag": "079",
+            "access_token": "secret-token",
+        }, kwargs["params"])
+
+    def test_sales_pace_normalization_aggregates_without_identity(self):
+        rows = profitsword.ProfitSword(adapter_config()).normalize_sales_pace([
+            {
+                "asofdate": "2026-07-14", "date": "08/01/2026",
+                "status": "Definite", "qty": 10, "amt": 1200,
+                "siteTag": "079", "siteName": "Test Hotel",
+                "bookingName": "Private group", "accountName": "Private account",
+            },
+            {
+                "asofdate": "2026-07-14", "date": "08/01/2026",
+                "status": "Definite", "qty": 5, "amt": 700,
+                "siteTag": "079", "siteName": "Test Hotel",
+                "bookingName": "Another group", "accountName": "Another account",
+            },
+        ])
+
+        self.assertEqual(1, len(rows))
+        self.assertEqual(15, rows[0]["room_nights"])
+        self.assertEqual(1900, rows[0]["room_revenue"])
+        self.assertEqual(2, rows[0]["source_record_count"])
+        self.assertNotIn("booking_name", rows[0])
+        self.assertNotIn("account_name", rows[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

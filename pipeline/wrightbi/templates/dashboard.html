@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Wright.BI hotel portfolio balanced scorecard">
+  <title>Wright.BI | Portfolio Scorecard</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Wright.BI home">
+        <span class="brand-mark" aria-hidden="true">W</span>
+        <span><strong>Wright.BI</strong><small>Portfolio intelligence</small></span>
+      </a>
+      <div class="topbar-actions">
+        <span class="system-status"><i aria-hidden="true"></i> Local data store</span>
+        <button class="quiet-button" id="authButton" type="button"><span class="wide-label">API access</span><span class="compact-label">API</span></button>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="pageTitle">
+        <div>
+          <p class="eyebrow">Balanced scorecard</p>
+          <h1 id="pageTitle">Portfolio performance</h1>
+          <p class="hero-copy">One operating view across financial, labor, and guest metrics.</p>
+        </div>
+        <div class="filters" aria-label="Dashboard filters">
+          <label id="periodFilter">Reporting period<select id="periodSelect" aria-label="Reporting period"></select></label>
+          <label>Property<select id="hotelSelect" aria-label="Property"><option value="">All properties</option></select></label>
+          <button class="primary-button" id="refreshButton" type="button">Refresh</button>
+        </div>
+      </section>
+
+      <div class="basis-banner monthly-content" id="basisBanner" role="status" aria-live="polite">
+        <span class="basis-pill" id="basisPill">Loading</span>
+        <span id="basisText">Reading available reporting periods.</span>
+      </div>
+
+      <nav class="view-tabs" aria-label="Scorecard pages" role="tablist">
+        <button role="tab" aria-selected="true" data-view="scorecard">Scorecard</button>
+        <button role="tab" aria-selected="false" data-view="outlook">Hotel outlook</button>
+        <button role="tab" aria-selected="false" data-view="cpor">CPOR</button>
+        <button role="tab" aria-selected="false" data-view="labor">Rooms labor</button>
+        <button role="tab" aria-selected="false" data-view="data">Data</button>
+        <button role="tab" aria-selected="false" data-view="pace">Booking pace</button>
+      </nav>
+
+      <section class="summary-grid monthly-content" aria-label="Period summary">
+        <article class="summary-card accent-card">
+          <span>Average score</span><strong id="overallScore">--</strong><small>of 11 possible</small>
+        </article>
+        <article class="summary-card">
+          <span>Financial score</span><strong id="financialScore">--</strong><small>of 7 possible</small>
+        </article>
+        <article class="summary-card">
+          <span>Current revenue</span><strong id="totalRevenue">--</strong><small id="revenueBasis">Selected basis</small>
+        </article>
+        <article class="summary-card">
+          <span>GOP margin</span><strong id="gopMargin">--</strong><small>Portfolio weighted</small>
+        </article>
+        <article class="summary-card">
+          <span>Properties</span><strong id="propertyCount">--</strong><small>In current selection</small>
+        </article>
+      </section>
+
+      <section class="trend-panel monthly-content" aria-labelledby="trendTitle">
+        <div class="panel-heading">
+          <div><p class="eyebrow">Trailing view</p><h2 id="trendTitle">Financial score trend</h2></div>
+          <span id="trendSummary">Loading history</span>
+        </div>
+        <div class="chart-wrap" id="trendChart" aria-label="Monthly average financial score chart"></div>
+      </section>
+
+      <section class="table-panel monthly-content" aria-labelledby="tableTitle">
+        <div class="panel-heading table-heading">
+          <div><p class="eyebrow" id="tableEyebrow">Property detail</p><h2 id="tableTitle">Scorecard</h2></div>
+          <button class="quiet-button" id="exceptionsButton" type="button" aria-pressed="false">Exceptions only <span id="exceptionCount"></span></button>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr id="tableHead"></tr></thead>
+            <tbody id="tableBody"></tbody>
+          </table>
+        </div>
+        <div class="empty-state" id="emptyState" hidden>No scorecard rows match this selection.</div>
+      </section>
+
+      <section class="pace-workspace" id="pacePanel" hidden aria-labelledby="paceTitle">
+        <div class="pace-intro">
+          <div><p class="eyebrow">On-the-books comparison</p><h2 id="paceTitle">Booking pace</h2></div>
+          <p>Compare nightly ProfitSword snapshots for the same future stay window. Totals include definite and tentative sales rooms.</p>
+        </div>
+        <div class="pace-controls" aria-label="Booking pace filters">
+          <label>Stay start<input id="paceStart" type="date"></label>
+          <label>Stay end<input id="paceEnd" type="date"></label>
+          <label>Current snapshot<select id="paceAsOf"></select></label>
+          <label>Compare with<select id="paceCompareAsOf"></select></label>
+          <button class="primary-button" id="paceLoadButton" type="button">Compare</button>
+        </div>
+        <div class="pace-status" id="paceStatus" role="status" aria-live="polite">Choose two loaded snapshots.</div>
+        <section class="summary-grid pace-summary" aria-label="Booking pace summary">
+          <article class="summary-card accent-card"><span>On-the-books rooms</span><strong id="paceRooms">--</strong><small>Current snapshot</small></article>
+          <article class="summary-card"><span>Room pickup</span><strong id="paceRoomPickup">--</strong><small>Since comparison snapshot</small></article>
+          <article class="summary-card"><span>On-the-books revenue</span><strong id="paceRevenue">--</strong><small>Current snapshot</small></article>
+          <article class="summary-card"><span>Revenue pickup</span><strong id="paceRevenuePickup">--</strong><small>Since comparison snapshot</small></article>
+          <article class="summary-card"><span>Properties</span><strong id="pacePropertyCount">--</strong><small>With current coverage</small></article>
+        </section>
+        <section class="table-panel" aria-labelledby="paceTableTitle">
+          <div class="panel-heading table-heading">
+            <div><p class="eyebrow">Property detail</p><h2 id="paceTableTitle">Rooms and revenue pickup</h2></div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr id="paceTableHead"></tr></thead>
+              <tbody id="paceTableBody"></tbody>
+            </table>
+          </div>
+          <div class="empty-state" id="paceEmptyState" hidden>No pace rows match this selection.</div>
+        </section>
+      </section>
+
+      <section class="outlook-workspace" id="outlookPanel" hidden aria-labelledby="outlookTitle">
+        <div class="outlook-header">
+          <div>
+            <p class="eyebrow">Financial outlook</p>
+            <h2 id="outlookTitle">Hotel by month</h2>
+            <p>Revenue and GOP variance to budget. Select a month cell for financial detail.</p>
+          </div>
+          <div class="outlook-controls" aria-label="Hotel outlook controls">
+            <label>Starting month<select id="outlookMonth"></select></label>
+            <div class="outlook-horizons" role="group" aria-label="Outlook horizon">
+              <button type="button" data-horizon="month" aria-pressed="true">One month</button>
+              <button type="button" data-horizon="three" aria-pressed="false">Next 3</button>
+              <button type="button" data-horizon="rest" aria-pressed="false">Rest of year</button>
+              <button type="button" data-horizon="year" aria-pressed="false">Full year</button>
+            </div>
+          </div>
+        </div>
+        <div class="outlook-policy" id="outlookPolicy">Forecasts for the current month and next two months are expected every Thursday.</div>
+        <div class="table-scroll outlook-scroll">
+          <table class="outlook-table">
+            <thead><tr id="outlookHead"></tr></thead>
+            <tbody id="outlookBody"></tbody>
+          </table>
+        </div>
+        <div class="empty-state" id="outlookEmpty" hidden>No outlook data is available for this selection.</div>
+      </section>
+
+    </main>
+  </div>
+
+  <dialog id="authDialog">
+    <form method="dialog" id="authForm">
+      <p class="eyebrow">Protected API</p>
+      <h2>Enter the admin token</h2>
+      <p>The token stays in this browser tab and is sent only with API requests.</p>
+      <label>Bearer token<input id="tokenInput" type="password" autocomplete="current-password"></label>
+      <div class="dialog-actions">
+        <button class="quiet-button" value="cancel" type="button" id="cancelAuth">Cancel</button>
+        <button class="primary-button" value="default" type="submit">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="hotelDetailDialog" class="hotel-detail-dialog">
+    <div class="hotel-detail-shell">
+      <header class="hotel-detail-header">
+        <div><p class="eyebrow">Hotel detail</p><h2 id="detailHotelName">Property</h2><p id="detailPeriod">Period</p></div>
+        <button class="quiet-button" id="closeHotelDetail" type="button">Close</button>
+      </header>
+      <div class="detail-months" id="detailMonths" aria-label="Select hotel detail month"></div>
+      <div class="detail-freshness" id="detailFreshness"></div>
+      <section class="detail-values" aria-label="Selected month financial values">
+        <article><span>Revenue</span><strong id="detailRevenue">--</strong><small id="detailRevenueBudget">--</small></article>
+        <article><span>GOP</span><strong id="detailGop">--</strong><small id="detailGopBudget">--</small></article>
+        <article><span>GOP margin</span><strong id="detailMargin">--</strong><small id="detailMarginBudget">--</small></article>
+        <article><span>Occupied rooms</span><strong id="detailRooms">--</strong><small id="detailCpor">--</small></article>
+      </section>
+      <section class="detail-year">
+        <div class="panel-heading"><div><p class="eyebrow">Month by month</p><h3>Actual and forecast dollars</h3></div></div>
+        <div class="table-scroll"><table><thead><tr><th>Month</th><th>Basis</th><th>Revenue</th><th>Budget</th><th>Variance</th><th>GOP</th><th>Budget</th><th>Variance</th></tr></thead><tbody id="detailYearBody"></tbody></table></div>
+      </section>
+    </div>
+  </dialog>
+
+  <noscript>This dashboard requires JavaScript to load scorecard data.</noscript>
+  <script src="{{ url_for('static', filename='dashboard.js') }}" defer></script>
+</body>
+</html>

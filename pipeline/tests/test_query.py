@@ -1,0 +1,263 @@
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from wrightbi import query, storage
+
+
+def financial_row(year, scenario, tag, amt=None, stat=None, site_tag="079", month=6,
+                  description=None):
+    return {
+        "site_tag": site_tag,
+        "site_name": f"Test Hotel {site_tag}",
+        "item_tag": tag,
+        "description": description or tag,
+        "account_number": "",
+        "stat_account": "",
+        "year": year,
+        "month": month,
+        "scenario": scenario,
+        "stat": stat,
+        "amt": amt,
+        "source": "test",
+    }
+
+
+class ScorecardQueryTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.env = mock.patch.dict(
+            os.environ, {"WRIGHTBI_DB": os.path.join(self.temp.name, "test.db")}
+        )
+        self.env.start()
+        storage.init_db()
+        query.create_views()
+
+        rows = []
+        periods = {
+            (2025, "actual"): {
+                "TOTOPRV": 1200, "TOTGOP": 360, "TOTRMEX": 500,
+                "TOTRMPY": 200, "RF0001": 100,
+            },
+            (2025, "budget"): {
+                "TOTOPRV": 1000, "TOTGOP": 250, "TOTRMEX": 450,
+                "TOTRMPY": 180, "RF0001": 90,
+            },
+            (2025, "forecast"): {
+                "TOTOPRV": 1250, "TOTGOP": 375, "TOTRMEX": 510,
+                "TOTRMPY": 205, "RF0001": 102,
+            },
+            (2024, "actual"): {
+                "TOTOPRV": 1100, "TOTGOP": 275, "TOTRMEX": 440,
+                "TOTRMPY": 176, "RF0001": 88,
+            },
+        }
+        for (year, scenario), values in periods.items():
+            for tag, value in values.items():
+                rows.append(financial_row(
+                    year, scenario, tag,
+                    stat=value if tag == "RF0001" else None,
+                    amt=None if tag == "RF0001" else value,
+                ))
+        storage.upsert_financial(rows)
+        storage.set_period_status(2025, 6, "certified_actual", "test close")
+
+    def tearDown(self):
+        self.env.stop()
+        self.temp.cleanup()
+
+    def test_core_scorecard_math_and_prior_year_join(self):
+        result = query.scorecard(2025, 6)
+        self.assertEqual(1, len(result))
+        row = result[0]
+
+        self.assertEqual(1200, row["actual_revenue"])
+        self.assertEqual(1250, row["forecast_revenue"])
+        self.assertEqual("certified_actual", row["period_status"])
+        self.assertEqual("actual", row["data_basis"])
+        self.assertEqual(1200, row["current_revenue"])
+        self.assertEqual(1100, row["last_year_revenue"])
+        self.assertAlmostEqual(0.30, row["actual_gop_margin"])
+        self.assertAlmostEqual(1.20, row["gop_margin_vs_budget_index"])
+        self.assertAlmostEqual(5.0, row["actual_rooms_cpor"])
+        self.assertAlmostEqual(2.0, row["actual_rooms_labor_cpor"])
+        self.assertAlmostEqual(1.0, row["rooms_labor_cpor_vs_budget_index"])
+        self.assertAlmostEqual(0.55, row["flow_through"])
+        self.assertAlmostEqual(0.55, row["gop_efficiency"])
+        self.assertEqual("YES", row["flow_through_achieved"])
+        self.assertEqual(7, row["financial_score"])
+        self.assertEqual(7, row["overall_score"])
+        self.assertEqual(11, row["overall_score_possible"])
+        self.assertIsNone(row["revpar_index"])
+
+    def test_open_period_uses_one_complete_forecast_scenario(self):
+        storage.set_period_status(2025, 6, "open", "forecast remains primary")
+        row = query.scorecard(2025, 6)[0]
+
+        self.assertEqual("open", row["period_status"])
+        self.assertEqual("forecast", row["data_basis"])
+        self.assertEqual(1250, row["current_revenue"])
+        self.assertEqual(375, row["current_gop"])
+        self.assertEqual(510, row["current_rooms_expense"])
+        self.assertEqual(205, row["current_rooms_labor"])
+        self.assertEqual(102, row["current_occupied_rooms"])
+        self.assertAlmostEqual(0.50, row["flow_through"])
+
+    def test_forecast_fingerprint_tracks_seen_without_false_change(self):
+        row = financial_row(2026, "forecast", "TOTOPRV", amt=1500)
+        with mock.patch("wrightbi.storage._now", return_value="2026-07-03T12:00:00+00:00"):
+            storage.upsert_financial([row])
+        with mock.patch("wrightbi.storage._now", return_value="2026-07-10T12:00:00+00:00"):
+            storage.upsert_financial([row])
+
+        con = storage.connect(read_only=True)
+        freshness = con.execute("""
+            SELECT last_seen_at, last_changed_at
+            FROM forecast_freshness
+            WHERE site_tag = '079' AND year = 2026 AND month = 6
+        """).fetchone()
+        con.close()
+        self.assertEqual("2026-07-10T12:00:00+00:00", freshness[0])
+        self.assertEqual("2026-07-03T12:00:00+00:00", freshness[1])
+
+        changed = {**row, "amt": 1600}
+        with mock.patch("wrightbi.storage._now", return_value="2026-07-17T12:00:00+00:00"):
+            storage.upsert_financial([changed])
+        con = storage.connect(read_only=True)
+        last_changed = con.execute("""
+            SELECT last_changed_at FROM forecast_freshness
+            WHERE site_tag = '079' AND year = 2026 AND month = 6
+        """).fetchone()[0]
+        con.close()
+        self.assertEqual("2026-07-17T12:00:00+00:00", last_changed)
+
+    def test_periods_expose_certification_status(self):
+        periods = query.periods()
+
+        self.assertEqual(2, len(periods))
+        current = next(p for p in periods if p["year"] == 2025)
+        prior = next(p for p in periods if p["year"] == 2024)
+        self.assertEqual("certified_actual", current["period_status"])
+        self.assertEqual("actual", current["data_basis"])
+        self.assertIsNotNone(current["certified_at"])
+        self.assertEqual("open", prior["period_status"])
+        self.assertEqual("forecast", prior["data_basis"])
+
+    def test_certify_through_marks_loaded_history(self):
+        original_certified_at = next(
+            p for p in query.periods() if p["year"] == 2025
+        )["certified_at"]
+        with mock.patch("wrightbi.storage._now", return_value="2099-01-01T00:00:00Z"):
+            count = storage.certify_through(2025, 6, "historical close")
+        periods = query.periods()
+
+        self.assertEqual(2, count)
+        self.assertTrue(all(p["period_status"] == "certified_actual" for p in periods))
+        self.assertTrue(all(p["data_basis"] == "actual" for p in periods))
+        current = next(p for p in periods if p["year"] == 2025)
+        prior = next(p for p in periods if p["year"] == 2024)
+        self.assertEqual(original_certified_at, current["certified_at"])
+        self.assertEqual("2099-01-01T00:00:00Z", prior["certified_at"])
+
+    def test_recreating_views_is_idempotent(self):
+        query.create_views()
+        query.create_views()
+        self.assertEqual(1, len(query.scorecard(2025, 6)))
+
+    def test_hotel_filter(self):
+        hotel_id = query.scorecard(2025, 6)[0]["hotel_id"]
+        self.assertEqual(1, len(query.scorecard(2025, 6, hotel_id)))
+        self.assertEqual([], query.scorecard(2025, 6, hotel_id + 1))
+
+    def test_cpor_catalog_and_weighted_multi_month_range(self):
+        rows = []
+        for month, actual_cost, budget_cost, actual_rooms, budget_rooms in (
+            (7, 100, 90, 10, 10),
+            (8, 300, 240, 90, 80),
+        ):
+            rows.extend([
+                financial_row(2025, "actual", "I00052", amt=actual_cost,
+                              month=month, description="Cleaning Supplies"),
+                financial_row(2025, "budget", "I00052", amt=budget_cost,
+                              month=month, description="Cleaning Supplies"),
+                financial_row(2025, "actual", "RF0001", stat=actual_rooms, month=month),
+                financial_row(2025, "budget", "RF0001", stat=budget_rooms, month=month),
+                financial_row(2024, "actual", "I00052", amt=80, month=month,
+                              description="Cleaning Supplies"),
+                financial_row(2024, "actual", "RF0001", stat=20, month=month),
+            ])
+            storage.set_period_status(2025, month, "certified_actual", "test close")
+        storage.upsert_financial(rows)
+
+        items = query.cpor_items(2025)
+        cleaning = next(item for item in items if item["item_tag"] == "I00052")
+        self.assertEqual("Cleaning supplies", cleaning["display_name"])
+        self.assertTrue(cleaning["is_favorite"])
+
+        row = query.cpor(2025, 7, 8, ["I00052"])[0]
+        self.assertEqual(400, row["current_cost"])
+        self.assertEqual(100, row["current_rooms"])
+        self.assertAlmostEqual(4.0, row["current_cpor"])
+        self.assertAlmostEqual(330 / 90, row["budget_cpor"])
+        self.assertAlmostEqual(4.0, row["prior_year_cpor"])
+
+    def test_cpor_rejects_total_combined_with_another_item(self):
+        with self.assertRaisesRegex(ValueError, "double count"):
+            query.cpor(2025, 6, 6, ["TOTRMEX", "I00052"])
+
+    def test_negative_revenue_uses_flex_efficiency(self):
+        rows = [
+            financial_row(2025, "actual", "TOTOPRV", amt=800, site_tag="080"),
+            financial_row(2025, "budget", "TOTOPRV", amt=1000, site_tag="080"),
+            financial_row(2025, "actual", "TOTGOP", amt=160, site_tag="080"),
+            financial_row(2025, "budget", "TOTGOP", amt=250, site_tag="080"),
+        ]
+        storage.upsert_financial(rows)
+        row = next(r for r in query.scorecard(2025, 6) if r["site_tag"] == "080")
+
+        self.assertAlmostEqual(0.45, row["flow_through"])
+        self.assertAlmostEqual(0.55, row["gop_efficiency"])
+        self.assertEqual("YES", row["flow_through_achieved"])
+
+    def test_flat_revenue_has_no_efficiency_score(self):
+        rows = [
+            financial_row(2025, "actual", "TOTOPRV", amt=1050, site_tag="081"),
+            financial_row(2025, "budget", "TOTOPRV", amt=1000, site_tag="081"),
+            financial_row(2025, "actual", "TOTGOP", amt=260, site_tag="081"),
+            financial_row(2025, "budget", "TOTGOP", amt=250, site_tag="081"),
+        ]
+        storage.upsert_financial(rows)
+        row = next(r for r in query.scorecard(2025, 6) if r["site_tag"] == "081")
+
+        self.assertIsNone(row["gop_efficiency"])
+        self.assertEqual(0, row["score_gop_efficiency"])
+        self.assertEqual("YES", row["flow_through_achieved"])
+
+    def test_guest_scores_feed_overall_score(self):
+        storage.upsert_guest_scores([
+            {
+                "site_tag": "079", "site_name": "Test Hotel 079",
+                "year": 2025, "month": 6,
+                "description": "Primary Metric - Intent to Recommend (Property)",
+                "score": 75, "quantity": 20, "benchmark_score": 70,
+                "benchmark_quantity": 100, "source": "test",
+            },
+            {
+                "site_tag": "079", "site_name": "Test Hotel 079",
+                "year": 2025, "month": 6, "description": "Stay Score",
+                "score": 85, "quantity": 20, "benchmark_score": 80,
+                "benchmark_quantity": 100, "source": "test",
+            },
+        ])
+        row = query.scorecard(2025, 6)[0]
+
+        self.assertEqual(75, row["intent_to_recommend_score"])
+        self.assertEqual(85, row["stay_score"])
+        self.assertEqual(1, row["score_intent_to_recommend"])
+        self.assertEqual(1, row["score_stay"])
+        self.assertEqual(9, row["overall_score"])
+
+
+if __name__ == "__main__":
+    unittest.main()

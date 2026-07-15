@@ -19,6 +19,58 @@ ProfitSword adapter, SQLite store, CLI, verified against sample. See DEVLOG 2026
 ### HE-ADAPTER — Hotel Effectiveness adapter — DONE
 HE adapter, tables, CLI, offline test, cross-source join verified. See DEVLOG.
 
+### PS-LIVE — First live ProfitSword pull — DONE
+Confirmed the tenant API contract and loaded all 12 months of 2025 actual, budget,
+and forecast data. The store holds 119,105 financial rows across 11 hotels with full
+hotel-month coverage, every core scorecard tag, and no duplicate natural keys. See
+DEVLOG 2026-07-14.
+
+### QUERY-LAYER — Scorecard SQL view layer — DONE
+Built and tested the staged scorecard views, loaded prior-year inputs, and reconciled
+132 live hotel-month rows across 3,696 DAX-equivalent metric comparisons with zero
+mismatches. See DEVLOG 2026-07-14.
+
+### API-LAYER — Read API over the store — DONE
+Added the Flask and gunicorn read API with health, hotels, periods, scorecard filtering,
+optional bearer auth, and true read-only database connections. Verified over real HTTP
+against the live local store. See DEVLOG 2026-07-14.
+
+### GSS-ADAPTER — Brand guest scores source — DONE
+Used ProfitSword's consolidated GSS endpoint instead of separate brand adapters. Added
+normalized storage, live and offline ingest, benchmarks, and both guest-score points in
+the scorecard. See DEVLOG 2026-07-14.
+
+### PERIOD-STATUS - Certified actual versus open forecast selection - DONE
+Added explicit portfolio-month certification, CLI controls, a reporting-period view,
+and consistent current-scenario selection throughout the scorecard. All 24 loaded
+historical periods are certified. See DEVLOG 2026-07-14.
+
+### FRONTEND - Web scorecard UI - DONE
+Added a responsive Flask-served dashboard with the four legacy views, shared filters,
+period-basis messaging, portfolio summaries, financial exceptions, and year trends.
+See DEVLOG 2026-07-14.
+
+### BOOKING-PACE - Sales pace dashboard - DONE
+Confirmed and integrated ProfitSword SalesPaceRooms with privacy-minimized snapshots,
+coverage-aware pickup comparisons, live portfolio data, API contracts, and a dedicated
+dashboard tab. See DEVLOG 2026-07-14.
+
+### DASHBOARD-DESIGN - Flexible CPOR and forward outlook - DONE
+Selected all three concepts after owner review. The final direction uses an 11-hotel
+month-by-month outlook, explicit forecast-freshness warnings, portfolio risk, flexible
+CPOR, and a shared hotel drilldown. Production packages are listed below. See DEVLOG
+2026-07-14 and `docs/DASHBOARD_WORKSHOP.md`.
+
+### DASHBOARD-MOCK-DETAIL - Monthly numeric hotel drilldown - DONE
+Revised the approved mock with a one-month Outlook mode, selectable starting month,
+clickable hotel-month cells, a 12-month hotel navigator, and actual or forecast,
+budget, and variance dollars in the hotel workspace. See DEVLOG 2026-07-14.
+
+### OUTLOOK-MATRIX - Hotel by month financial outlook - DONE
+Loaded 2026 financials, confirmed the 11-hotel active scope, added forecast-change
+tracking and the `/api/v1/outlook` contract, and shipped the production Hotel Outlook
+with current-month default and numeric hotel detail. See DEVLOG 2026-07-14.
+
 ---
 
 ### PIPELINE-HARDENING — Code review fixes and repo hygiene — DONE
@@ -33,19 +85,42 @@ See DEVLOG 2026-07-14.
 
 ## Open, ready to hand off
 
-### PS-LIVE — First live ProfitSword pull — TODO
-- **Goal:** confirm the real ProfitSword endpoints and run the first live ingest.
-- **Why:** the endpoint paths, token request body, and token response field in config
-  are best-guess defaults.
-- **Scope:** from Nathan's Postman collection, copy the token request and the
-  monthly-extended request. Update `config.json` (`endpoints`, `token_response_field`,
-  and the token body shape in `sources/profitsword.py:token()` if it is not JSON
-  `{username,password}`). Run `ingest-profitsword --year 2025` for actual, budget,
-  forecast.
-- **Files:** `pipeline/config.json`, maybe `pipeline/wrightbi/sources/profitsword.py`.
-- **Depends on:** nothing (creds already exist).
-- **Done when:** `fact_financial` holds a full year of all three scenarios for the
-  portfolio and `status` row counts look right.
+### CPOR-EXPLORER - Selectable line-item CPOR - TODO (backend checkpoint complete)
+- **Goal:** restore flexible cost selection with safe item-tag identity and hotel
+  comparisons.
+- **Scope:** add the item catalog and selectable CPOR query contract, prevent total and
+  component double counting, expose the read API, and connect the approved mock UI.
+- **Depends on:** QUERY-LAYER, FRONTEND.
+- **Checkpoint:** `query.cpor_items`, `query.cpor`, `/api/v1/cpor/items`, and
+  `/api/v1/cpor` are implemented and tested. The catalog has 803 amount-bearing live
+  item tags. Multi-month math is weighted as summed costs divided by summed rooms.
+  The production HTML, CSS, and JavaScript explorer is the next task.
+- **Done when:** users can search and combine approved financial items and compare all
+  active hotels against budget and prior year.
+
+### HOTEL-WORKSPACE - Shared hotel drilldown - TODO
+- **Goal:** make a hotel clickable from Outlook, Portfolio Risk, and CPOR, with one
+  consistent place to investigate its numbers.
+- **Scope:** add a bookmarkable hotel and month route, a 12-month table with current,
+  budget, and variance dollars, P&L line-item variance drilldown, forecast-hygiene
+  status, and seams for STR and operating notes.
+- **Depends on:** OUTLOOK-MATRIX. Core monthly detail is complete; line-item P&L
+  expansion can share the CPOR-EXPLORER item catalog.
+- **Checkpoint:** after CPOR is complete, add contiguous From and Through month
+  controls. Aggregate numeric detail over the range and keep the monthly table. Then
+  make Hotel Outlook the first tab and default route.
+- **Done when:** selecting a hotel preserves the hotel and period in the URL and opens
+  reconciled monthly and P&L detail from the query layer.
+
+### CONTEXT-NOTES - Revenue-call and executive-report notes - TODO (stage 2)
+- **Goal:** place operating explanations beside the relevant hotel and reporting
+  period.
+- **Scope:** confirm the transcript tool export, define note source, meeting date,
+  hotel, reporting period, summary, tags, and source-link metadata, then add reviewed
+  import and display paths. Keep raw transcripts outside the dashboard unless needed.
+- **Depends on:** HOTEL-WORKSPACE and a transcript export sample.
+- **Done when:** reviewed revenue-call and monthly executive notes can be attached to
+  the correct hotel and period with visible source and date provenance.
 
 ### HE-ACCESS — Enable and configure Hotel Effectiveness live pull — BLOCKED
 - **Goal:** get HE data flowing.
@@ -61,51 +136,19 @@ See DEVLOG 2026-07-14.
 - **Done when:** `fact_labor` and `fact_revenue` populate for at least one hotel and
   join to the correct `dim_hotel` row.
 
-### QUERY-LAYER — Scorecard SQL view layer — TODO (highest value next step)
-- **Goal:** reproduce the Power BI scorecard math as SQL views over the store, so the
-  front end reads finished numbers instead of recomputing.
-- **Scope:** translate `dax_measures.txt` into SQL views. Start with the core set:
-  Total Revenue and GOP (actual/budget/LY), GOP margin, CPOR and rooms labor CPOR vs
-  budget and vs LY, flow-through / GOP efficiency, and the 0-11 Overall Score. Leave
-  slots for RevPAR index (STR) and guest scores until those sources land.
-- **Files:** new `pipeline/wrightbi/views.sql` (or a `views/` folder) plus a CLI
-  command to (re)create views; update ARCHITECTURE scorecard section.
-- **Depends on:** PS-LIVE for real numbers to validate against. Can start on sample.
-- **Done when:** a query returns the ScoreCard page's columns per hotel for a chosen
-  month, and the numbers reconcile to the Power BI output within rounding.
-
-### STR-ADAPTER — STR RevPAR index source — TODO
+### STR-ADAPTER — STR RevPAR index source — DONE (manual file ingest; email automation moved to SCHEDULER)
 - **Goal:** bring in STR RevPAR index and index change per hotel/period.
-- **Scope:** new source adapter following the ARCHITECTURE "adding a source" steps.
-  Confirm STR delivery format first (API, emailed file, or portal export). Add
-  `fact_market` or similar, a `str_id` crosswalk on `dim_hotel`, CLI + offline sample.
-- **Depends on:** decision on how STR data actually arrives.
-- **Done when:** RevPAR index joins to hotels and can feed the Overall Score.
-
-### GSS-ADAPTER — Brand guest scores source — TODO
-- **Goal:** bring in Intent to Recommend and Stay Score plus benchmarks per hotel.
-- **Scope:** new adapter. Brand feeds differ (Marriott vs others), so expect one
-  sub-adapter per brand behind a common normalizer. Add a guest-scores fact table.
-- **Depends on:** identifying each brand's export/API.
-- **Done when:** guest scores and benchmarks join to hotels and feed the scorecard.
-
-### API-LAYER — Read API over the store — TODO
-- **Goal:** a thin HTTP API the front end calls, so the web app never touches SQLite
-  directly and hosting stays swappable.
-- **Scope:** FastAPI (or similar) exposing endpoints for the scorecard views by hotel
-  and period. Read-only. Config-driven db path.
-- **Depends on:** QUERY-LAYER.
-- **Done when:** the scorecard data is retrievable over HTTP as JSON.
-
-### FRONTEND — Web scorecard UI — TODO
-- **Goal:** rebuild the 4 Power BI pages as a web dashboard, accessible by URL.
-- **Scope:** the legacy design is table-driven (matrices + slicers for hotel / month /
-  year). Reproduce those, then add the upgrades the web makes easy: month-over-month
-  trends (Power BI only showed a single month), an exceptions view driven by the 0-11
-  Overall Score, and booking-pace views from the ProfitSword sales-pace tags.
-- **Depends on:** API-LAYER.
-- **Done when:** a user can open the dashboard and see the scorecard for any hotel and
-  period, no Power BI required.
+- **Delivery decision:** emailed password-protected Excel star reports (weekly and
+  monthly, different passwords). File-first design; email automation later.
+- **Checkpoint:** `sources/str_reports.py`, `fact_market`, `str.hotels` crosswalk,
+  `ingest-str-file` CLI, and the `vw_scorecard` RevPAR join are built and tested.
+  The 2025-07-20 weekly star is loaded (13 hotels, week + MTD grains).
+- **Completed 2026-07-15:** both passwords in `.env`, weekly and monthly stars
+  loaded (week, mtd, month, ytd grains), RevPAR index and change feed
+  overall_score for all 11 active hotels. Email-forwarding automation is tracked
+  under SCHEDULER.
+- **Done when:** monthly RevPAR index flows into overall_score and a routine
+  weekly/monthly ingest path exists.
 
 ### SCHEDULER — Automated nightly ingest — TODO
 - **Goal:** keep the store fresh without manual runs.

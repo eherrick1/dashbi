@@ -1,6 +1,11 @@
 # Secrets and local state (pipeline/.gitignore repeats these for safety)
 pipeline/config.json
+pipeline/.env
 pipeline/data/
 __pycache__/
 *.pyc
 .pytest_cache/
+# Licensed STR report files stay out of the repo
+sample.data/str/
+# Meeting transcripts may contain credentials; keep them out of the repo
+sample.data/*transcript*

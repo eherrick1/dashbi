@@ -1,0 +1,223 @@
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from wrightbi import query, storage
+from wrightbi.api import create_app
+
+
+class ApiTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.env = mock.patch.dict(
+            os.environ, {"WRIGHTBI_DB": os.path.join(self.temp.name, "api.db")}
+        )
+        self.env.start()
+        storage.init_db()
+        query.create_views()
+        storage.upsert_financial([{
+            "site_tag": "079",
+            "site_name": "Test Hotel",
+            "item_tag": "TOTOPRV",
+            "description": "Revenue",
+            "account_number": "",
+            "stat_account": "",
+            "year": 2025,
+            "month": 6,
+            "scenario": "actual",
+            "stat": None,
+            "amt": 1000,
+            "source": "test",
+        }])
+        self.client = create_app({"TESTING": True}).test_client()
+
+    def tearDown(self):
+        self.env.stop()
+        self.temp.cleanup()
+
+    def test_health(self):
+        response = self.client.get("/healthz")
+        self.assertEqual(200, response.status_code)
+        self.assertEqual({"status": "ok"}, response.get_json())
+
+    def test_dashboard_shell(self):
+        response = self.client.get("/")
+        self.assertEqual(200, response.status_code)
+        self.assertIn(b"Wright.BI", response.data)
+
+    def test_dashboard_mockups_shell(self):
+        response = self.client.get("/mockups")
+        self.assertEqual(200, response.status_code)
+        self.assertIn(b"Financial workspace concepts", response.data)
+        self.assertIn(b"Hotel by month outlook", response.data)
+        self.assertIn(b"Forecast freshness", response.data)
+        self.assertIn(b"Starting month", response.data)
+        self.assertIn(b"Actual and forecast dollars for 2026", response.data)
+
+        risk_response = self.client.get("/mockups?view=risk")
+        self.assertIn(b'id="view-outlook" hidden', risk_response.data)
+        self.assertIn(b'id="view-risk">', risk_response.data)
+
+    def test_missing_database_health_does_not_create_file(self):
+        missing = os.path.join(self.temp.name, "missing.db")
+        with mock.patch.dict(os.environ, {"WRIGHTBI_DB": missing}):
+            response = create_app({"TESTING": True}).test_client().get("/healthz")
+        self.assertEqual(503, response.status_code)
+        self.assertFalse(os.path.exists(missing))
+
+    def test_scorecard_requires_period(self):
+        response = self.client.get("/api/v1/scorecard")
+        self.assertEqual(400, response.status_code)
+        self.assertEqual("invalid_request", response.get_json()["error"]["code"])
+
+    def test_scorecard_returns_json_contract(self):
+        response = self.client.get("/api/v1/scorecard?year=2025&month=6")
+        self.assertEqual(200, response.status_code)
+        body = response.get_json()
+        self.assertEqual(1, body["meta"]["count"])
+        self.assertEqual(1000, body["data"][0]["actual_revenue"])
+
+    def test_scorecard_history_returns_year_contract(self):
+        response = self.client.get("/api/v1/scorecard/history?year=2025")
+        self.assertEqual(200, response.status_code)
+        body = response.get_json()
+        self.assertEqual(1, body["meta"]["count"])
+        self.assertEqual(2025, body["meta"]["year"])
+
+    def test_outlook_returns_values_percentages_and_freshness_policy(self):
+        rows = []
+        for scenario, revenue, gop in (
+            ("budget", 1000, 250),
+            ("forecast", 1200, 270),
+        ):
+            for tag, amount in (("TOTOPRV", revenue), ("TOTGOP", gop)):
+                rows.append({
+                    "site_tag": "079", "site_name": "Test Hotel",
+                    "item_tag": tag, "description": tag,
+                    "account_number": "", "stat_account": "",
+                    "year": 2025, "month": 6, "scenario": scenario,
+                    "stat": None, "amt": amount, "source": "test",
+                })
+        storage.upsert_financial(rows)
+        query.create_views()
+
+        response = self.client.get(
+            "/api/v1/outlook?year=2025&start_month=6&end_month=6"
+            "&as_of=2025-06-12"
+        )
+        self.assertEqual(200, response.status_code)
+        body = response.get_json()
+        self.assertEqual("Thursday", body["meta"]["forecast_policy"]["refresh_weekday"])
+        self.assertEqual(14, body["meta"]["forecast_policy"]["confirmation_needed_after_days"])
+        self.assertEqual(1, body["meta"]["count"])
+        row = body["data"][0]
+        self.assertEqual(1200, row["current_revenue"])
+        self.assertEqual(200, row["revenue_variance"])
+        self.assertAlmostEqual(.20, row["revenue_variance_percent"])
+        self.assertTrue(row["forecast_refresh_required"])
+        self.assertEqual("current", row["forecast_freshness_status"])
+
+        invalid = self.client.get(
+            "/api/v1/outlook?year=2025&start_month=7&end_month=6"
+        )
+        self.assertEqual(400, invalid.status_code)
+
+    def test_cpor_catalog_and_range_contract(self):
+        rows = []
+        for scenario, cost, rooms in (("actual", 100, 20), ("budget", 90, 18)):
+            rows.extend([{
+                "site_tag": "079", "site_name": "Test Hotel",
+                "item_tag": "I00052", "description": "Cleaning Supplies",
+                "account_number": "", "stat_account": "",
+                "year": 2025, "month": 6, "scenario": scenario,
+                "stat": None, "amt": cost, "source": "test",
+            }, {
+                "site_tag": "079", "site_name": "Test Hotel",
+                "item_tag": "RF0001", "description": "Occupied Rooms",
+                "account_number": "", "stat_account": "",
+                "year": 2025, "month": 6, "scenario": scenario,
+                "stat": rooms, "amt": None, "source": "test",
+            }])
+        storage.upsert_financial(rows)
+        storage.set_period_status(2025, 6, "certified_actual", "test close")
+
+        catalog = self.client.get("/api/v1/cpor/items?year=2025").get_json()
+        self.assertEqual("I00052", catalog["data"][0]["item_tag"])
+        response = self.client.get(
+            "/api/v1/cpor?year=2025&start_month=6&end_month=6&item_tag=I00052"
+        )
+        self.assertEqual(200, response.status_code)
+        body = response.get_json()
+        self.assertEqual("sum_cost_divided_by_sum_occupied_rooms", body["meta"]["calculation"])
+        self.assertEqual("actual", body["meta"]["data_basis"])
+        self.assertAlmostEqual(5.0, body["data"][0]["current_cpor"])
+
+        invalid = self.client.get(
+            "/api/v1/cpor?year=2025&start_month=6&end_month=6"
+            "&item_tag=TOTRMEX&item_tag=I00052"
+        )
+        self.assertEqual(400, invalid.status_code)
+
+    def test_pace_comparison_preserves_zero_row_cancellation(self):
+        prior = [{
+            "site_tag": "079", "site_name": "Test Hotel",
+            "as_of_date": "2026-07-01", "stay_date": "2026-08-01",
+            "booking_status": "Definite", "room_nights": 10,
+            "room_revenue": 1200, "source_record_count": 1,
+            "source": "test",
+        }]
+        storage.replace_sales_pace(
+            "079", "2026-07-01", "2026-08-01", "2026-08-31", prior
+        )
+        storage.replace_sales_pace(
+            "079", "2026-07-14", "2026-08-01", "2026-08-31", []
+        )
+        query.create_views()
+
+        response = self.client.get(
+            "/api/v1/pace?start=2026-08-01&end=2026-08-31"
+            "&as_of=2026-07-14&compare_as_of=2026-07-01"
+        )
+        self.assertEqual(200, response.status_code)
+        row = response.get_json()["data"][0]
+        self.assertTrue(row["comparison_available"])
+        self.assertEqual(0, row["room_nights"])
+        self.assertEqual(10, row["previous_room_nights"])
+        self.assertEqual(-10, row["pickup_room_nights"])
+
+        snapshots = self.client.get("/api/v1/pace/snapshots").get_json()
+        self.assertEqual(2, snapshots["meta"]["count"])
+
+    def test_pace_rejects_invalid_snapshot_order(self):
+        response = self.client.get(
+            "/api/v1/pace?start=2026-08-01&end=2026-08-31"
+            "&as_of=2026-07-01&compare_as_of=2026-07-14"
+        )
+        self.assertEqual(400, response.status_code)
+
+    def test_hotel_and_period_filters(self):
+        hotels = self.client.get("/api/v1/hotels").get_json()
+        periods = self.client.get("/api/v1/periods").get_json()
+        self.assertEqual(1, hotels["meta"]["count"])
+        self.assertEqual([{
+            "certified_at": None,
+            "data_basis": "forecast",
+            "month": 6,
+            "period_status": "open",
+            "status_note": None,
+            "year": 2025,
+        }], periods["data"])
+
+    def test_admin_token_protects_api_but_not_health(self):
+        client = create_app({"TESTING": True, "ADMIN_TOKEN": "secret"}).test_client()
+        self.assertEqual(200, client.get("/healthz").status_code)
+        self.assertEqual(401, client.get("/api/v1/hotels").status_code)
+        response = client.get(
+            "/api/v1/hotels", headers={"Authorization": "Bearer secret"}
+        )
+        self.assertEqual(200, response.status_code)
+
+
+if __name__ == "__main__":
+    unittest.main()

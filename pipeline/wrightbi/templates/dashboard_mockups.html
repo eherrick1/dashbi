@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wright.BI | Dashboard Concepts</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='mockups.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark">W</span><span><strong>Wright.BI</strong><small>Portfolio intelligence</small></span></a>
+    <a class="back-link" href="/">Return to live dashboard</a>
+  </header>
+
+  <main>
+    <div class="mock-banner"><strong>Concept mockups</strong><span>All figures on this page are illustrative and are not production calculations.</span></div>
+    <section class="intro">
+      <div><p class="eyebrow">Dashboard workshop</p><h1>Financial workspace concepts</h1><p>Three complementary views for operating decisions, portfolio triage, and detailed cost analysis.</p></div>
+      <div class="shared-filters"><label>Property<select><option>All properties</option><option>Four Points Memphis East</option><option>Courtyard Collierville</option></select></label><label>View as of<input type="date" value="2026-07-14"></label></div>
+    </section>
+
+    <nav class="concept-tabs" aria-label="Dashboard concepts">
+      <button data-view="outlook" aria-pressed="{{ 'true' if initial_view == 'outlook' else 'false' }}"><span>01</span>Hotel Outlook<small>Where does each hotel need help?</small></button>
+      <button data-view="risk" aria-pressed="{{ 'true' if initial_view == 'risk' else 'false' }}"><span>02</span>Portfolio Risk<small>Who needs attention?</small></button>
+      <button data-view="cpor" aria-pressed="{{ 'true' if initial_view == 'cpor' else 'false' }}"><span>03</span>CPOR Explorer<small>What is driving cost?</small></button>
+    </nav>
+
+    <section class="concept-view" id="view-outlook"{% if initial_view != 'outlook' %} hidden{% endif %}>
+      <div class="view-heading">
+        <div><p class="eyebrow">Concept 01, revised</p><h2>Hotel by month outlook</h2><p>Every active hotel, any selected month, and a visible warning when a forecast may be stale.</p></div>
+        <div class="outlook-navigation"><label>Starting month<select id="outlookMonth"><option value="0">January</option><option value="1">February</option><option value="2">March</option><option value="3">April</option><option value="4">May</option><option value="5">June</option><option value="6">July</option><option value="7" selected>August</option><option value="8">September</option><option value="9">October</option><option value="10">November</option><option value="11">December</option></select></label><div class="horizon-switch" role="group" aria-label="Outlook horizon"><button data-horizon="month" aria-pressed="true">One month</button><button data-horizon="3m" aria-pressed="false">Next 3</button><button data-horizon="roy" aria-pressed="false">Rest of year</button><button data-horizon="fy" aria-pressed="false">Full year</button></div></div>
+      </div>
+      <div class="outlook-summary">
+        <article><strong id="outlookActiveHotels">11</strong><span>Active hotels</span></article>
+        <article class="summary-watch"><strong id="outlookStaleCount">2</strong><span>Forecasts need review</span></article>
+        <article class="summary-bad"><strong id="outlookTroubleCount">6</strong><span>Off-track hotel-months</span></article>
+        <article><strong>Jul 15</strong><span>Next accounting certification</span></article>
+      </div>
+      <article class="panel monthly-outlook-panel">
+        <div class="panel-title">
+          <div><p class="eyebrow">Operating view</p><h3 id="outlookMatrixTitle">August forecast vs budget</h3></div>
+          <div class="matrix-controls"><div class="matrix-key"><span class="key-good">On track</span><span class="key-watch">Watch</span><span class="key-bad">Off track</span></div><label>Cell metric<select id="outlookMetric"><option value="combined">Revenue and GOP</option><option value="revenue">Revenue only</option><option value="gop">GOP only</option></select></label></div>
+        </div>
+        <div class="table-wrap"><table class="outlook-matrix"><thead><tr id="outlookHead"></tr></thead><tbody id="outlookBody"></tbody></table></div>
+        <div class="matrix-note"><strong>Why forecast freshness is separate:</strong> a favorable result can still be unreliable when the GM has not refreshed the forecast. Click a colored month cell to open that exact hotel-month with dollars, budget, and operating detail.</div>
+      </article>
+    </section>
+
+    <section class="concept-view" id="view-risk"{% if initial_view != 'risk' %} hidden{% endif %}>
+      <div class="view-heading"><div><p class="eyebrow">Concept 02</p><h2>Portfolio Risk</h2><p>A scan-first view for the weekly operating call.</p></div><div class="risk-key"><span class="key-good">On track</span><span class="key-watch">Watch</span><span class="key-bad">Off track</span></div></div>
+      <div class="risk-summary"><article><strong>5</strong><span>On track</span></article><article><strong>4</strong><span>Watch</span></article><article><strong>2</strong><span>Critical</span></article><article><strong>$226K</strong><span>Projected GOP gap</span></article></div>
+      <article class="panel heatmap-panel"><div class="panel-title"><div><p class="eyebrow">Next 3 months</p><h3>Portfolio performance map</h3></div><span class="subtle">Clicking a hotel would open its monthly drivers</span></div><div class="table-wrap"><table class="heatmap"><thead><tr><th>Hotel</th><th>Revenue</th><th>GOP</th><th>Margin</th><th>Rooms CPOR</th><th>Labor CPOR</th><th>Group pickup</th><th>Overall</th></tr></thead><tbody id="riskBody"></tbody></table></div></article>
+      <div class="risk-panels"><article class="panel"><p class="eyebrow">Concentration</p><h3>Where the gap sits</h3><div class="concentration"><span style="--share:42%"><b>PPK</b><i>42%</i></span><span style="--share:27%"><b>LKP</b><i>27%</i></span><span style="--share:14%"><b>zMDT</b><i>14%</i></span><span style="--share:17%"><b>Other</b><i>17%</i></span></div></article><article class="panel"><p class="eyebrow">Trend</p><h3>Hotels below GOP budget</h3><div class="mini-bars"><span style="--height:38%"><i>Apr</i></span><span style="--height:50%"><i>May</i></span><span style="--height:45%"><i>Jun</i></span><span style="--height:62%"><i>Jul</i></span><span class="forecast" style="--height:52%"><i>Aug</i></span><span class="forecast" style="--height:44%"><i>Sep</i></span></div></article></div>
+    </section>
+
+    <section class="concept-view" id="view-cpor"{% if initial_view != 'cpor' %} hidden{% endif %}>
+      <div class="view-heading"><div><p class="eyebrow">Concept 03</p><h2>CPOR Explorer</h2><p>Restore the flexible line-item selector with safer item identity and totals.</p></div><div class="period-tag"><span>Current basis</span><strong>Forecast</strong><small>August 2026 is open</small></div></div>
+      <div class="cpor-layout">
+        <aside class="item-picker"><div><p class="eyebrow">Cost numerator</p><h3>Select financial items</h3></div><input id="itemSearch" type="search" placeholder="Search 796 ProfitSword items"><div class="picker-toggle"><button aria-pressed="true">Favorites</button><button aria-pressed="false">Show all</button></div><fieldset id="itemList"><legend>Common rooms expenses</legend><label><input type="checkbox" value="cleaning" data-label="Cleaning Supplies [I00052]" data-factor="1" checked>Cleaning Supplies <small>I00052</small></label><label><input type="checkbox" value="guest" data-label="Guest Supplies [I00065]" data-factor="1.42">Guest Supplies <small>I00065</small></label><label><input type="checkbox" value="laundry" data-label="Laundry and Dry Cleaning [I00067]" data-factor=".78">Laundry and Dry Cleaning <small>I00067</small></label><label><input type="checkbox" value="operating" data-label="Operating Supplies [I00070]" data-factor="1.18">Operating Supplies <small>I00070</small></label><label><input type="checkbox" value="linen" data-label="Linen [I00068]" data-factor=".91">Linen <small>I00068</small></label><label><input type="checkbox" value="amenities" data-label="Guest Room Amenities [I00064]" data-factor="1.08">Guest Room Amenities <small>I00064</small></label></fieldset><div class="picker-note"><strong>Selection guard</strong><p>Total lines and component accounts cannot be combined without a hierarchy mapping.</p></div></aside>
+        <div class="cpor-results"><div class="selected-row"><span>Selected items</span><div id="selectedItems"></div></div><div class="metric-grid compact-grid"><article class="metric-card hero-card"><span>Selected cost CPOR</span><strong id="selectedCpor">$4.84</strong><em class="good">$0.31 favorable</em><small>Weighted current basis</small></article><article class="metric-card"><span>Selected cost</span><strong id="selectedCost">$496K</strong><em>11 active properties</em><small>August 2026</small></article><article class="metric-card"><span>Budget CPOR</span><strong id="selectedBudgetCpor">$5.15</strong><em>Budget cost $522K</em><small>Budget occupied rooms</small></article></div><article class="panel"><div class="panel-title"><div><p class="eyebrow">Hotel comparison</p><h3 id="cporTableTitle">Cleaning Supplies CPOR</h3></div><span class="subtle">Sorted by unfavorable variance</span></div><div class="table-wrap"><table><thead><tr><th>Hotel</th><th>Current $</th><th>Current CPOR</th><th>Budget $</th><th>Budget CPOR</th><th>Variance $</th><th>Variance CPOR</th><th>Prior year CPOR</th><th>Occupied rooms</th></tr></thead><tbody id="cporBody"></tbody></table></div></article></div>
+      </div>
+    </section>
+
+    <div class="drawer-overlay" id="drawerOverlay" hidden></div>
+    <aside class="hotel-drawer" id="hotelDrawer" aria-labelledby="drawerHotelName" hidden>
+      <header class="drawer-header"><div><p class="eyebrow">Hotel workspace</p><h2 id="drawerHotelName">Hotel detail</h2><p id="drawerHotelMeta">August 2026 forecast</p></div><button id="closeDrawer" class="drawer-close" aria-label="Close hotel detail">Close</button></header>
+      <div class="drawer-alert" id="drawerForecastAlert"><strong>Forecast freshness</strong><span id="drawerForecastText">Updated 2 days ago</span></div>
+      <div class="drawer-months" id="drawerMonthNav" aria-label="Select detail month"></div>
+      <nav class="drawer-tabs" aria-label="Hotel detail sections"><button data-detail="performance" aria-pressed="true">Performance</button><button data-detail="pnl" aria-pressed="false">P&amp;L drilldown</button><button data-detail="str" aria-pressed="false">STR <small>planned</small></button><button data-detail="notes" aria-pressed="false">Notes <small>stage 2</small></button></nav>
+      <section class="drawer-view" id="detail-performance">
+        <div class="drawer-kpis numeric-kpis"><article><span id="drawerRevenueLabel">Forecast revenue</span><strong id="drawerRevenue">$1.08M</strong><small id="drawerRevenueCompare">Budget $1.14M · -$60K</small></article><article><span id="drawerGopLabel">Forecast GOP</span><strong id="drawerGop">$329K</strong><small id="drawerGopCompare">Budget $368K · -$39K</small></article><article><span>GOP margin</span><strong id="drawerMargin">30.5%</strong><small id="drawerMarginCompare">Budget 32.3% · -1.8 pts</small></article><article><span>Occupied rooms</span><strong id="drawerRooms">7,288</strong><small id="drawerCporCompare">Rooms CPOR $30.88 · Budget $31.30</small></article></div>
+        <article class="drawer-panel"><div class="panel-title"><div><p class="eyebrow">Month by month</p><h3>Actual and forecast dollars for 2026</h3></div><span class="subtle">Select any row for detail</span></div><div class="table-wrap"><table class="hotel-year-table"><thead><tr><th>Month</th><th>Basis</th><th>Revenue</th><th>Budget</th><th>Variance $</th><th>GOP</th><th>Budget</th><th>Variance $</th></tr></thead><tbody id="hotelMonthTable"></tbody></table></div></article>
+        <article class="drawer-panel"><p class="eyebrow">Attention items</p><ul class="attention-list"><li><strong>September GOP</strong><span>Expense flex does not match the revenue decline.</span></li><li><strong>October group base</strong><span>Pickup has slowed against the previous snapshot.</span></li><li><strong>Forecast confirmation</strong><span>GM update status should be reviewed before the operating call.</span></li></ul></article>
+      </section>
+      <section class="drawer-view" id="detail-pnl" hidden>
+        <article class="drawer-panel"><div class="panel-title"><div><p class="eyebrow" id="pnlMonthLabel">August forecast</p><h3>Largest P&amp;L variances</h3></div><span class="subtle">Click a line later for account detail</span></div><table><thead><tr><th>Line</th><th id="pnlBasisHeader">Forecast</th><th>Budget</th><th>Variance</th></tr></thead><tbody id="pnlBody"></tbody></table></article>
+      </section>
+      <section class="drawer-view" id="detail-str" hidden>
+        <article class="future-panel"><span class="future-badge">Planned integration</span><h3>STR market performance</h3><p>When the STR feed is available, this space can align occupancy, ADR, RevPAR, and index results with the same hotel and month.</p><div class="future-slots"><span>RevPAR index</span><span>Market penetration</span><span>Competitive set trend</span></div></article>
+      </section>
+      <section class="drawer-view" id="detail-notes" hidden>
+        <article class="future-panel"><span class="future-badge">Stage 2</span><h3>Operating context alongside the numbers</h3><p>Transcribed revenue-call notes and monthly P&amp;L executive notes can be attached to a hotel, reporting period, and source meeting.</p></article>
+        <div class="note-card"><div><strong>Weekly revenue call</strong><span>Jul 13, 2026</span></div><p>Group pace softened for September. Team is reviewing two tentative blocks and weekday rate strategy.</p><small>Imported transcript summary, illustrative</small></div>
+        <div class="note-card"><div><strong>Monthly executive report</strong><span>June 2026 P&amp;L</span></div><p>Rooms payroll exceeded flex target. GM action plan focuses on scheduling and overtime controls.</p><small>Executive report note, illustrative</small></div>
+      </section>
+    </aside>
+  </main>
+  <script src="{{ url_for('static', filename='mockups.js') }}" defer></script>
+</body>
+</html>

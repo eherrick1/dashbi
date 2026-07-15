@@ -5,6 +5,359 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ---
 
+## 2026-07-15 (STR star report adapter)
+
+### Historical STR backload complete
+- Loaded all 62 archived star files (June 2025 through mid-July 2026 weeklies,
+  June 2025 through May 2026 monthlies) with zero failures via `ingest-str-dir`.
+  fact_market now holds 1,415 rows across week, mtd, month, and ytd grains, and
+  12 scorecard months carry a live RevPAR index.
+- Owner is building a Power Automate flow that saves future STR attachments into
+  `sample.data/str/` automatically; ingest remains one command (or a scheduled
+  task) over that folder.
+
+### Monthly star ingested; the 11-point scorecard is complete (STR-ADAPTER)
+- The monthly star carries Monthly Index, YTD Index, and by-Brand duplicates of
+  both. Added a `ytd` grain (period runs Jan 1 through month end) and a CHECK
+  migration for stores created before it. By-Brand sheets are skipped because they
+  repeat the same hotels regrouped.
+- Loaded the June 2025 monthly star: 26 rows (13 hotels, month and ytd grains).
+  All 11 active hotels now score RevPAR index and index change in vw_scorecard.
+  June overall scores range 2 to 9 of 11; HMB and HWJ lead at 9.
+- Routine going forward: save the emailed file and run
+  `python -m wrightbi.cli ingest-str-file <file>`. Weekly and monthly passwords
+  load from .env. Remaining automation (email forwarding) moves to SCHEDULER.
+
+### STR file ingest built and verified against the live weekly star (STR-ADAPTER)
+- STR has no self-serve API. Weekly and monthly star reports arrive by email as
+  password-protected Excel files with different passwords. The pipeline treats the
+  saved file as the source, so email automation can be layered on later without
+  touching the parser.
+- Added `sources/str_reports.py`: in-memory msoffcrypto decryption, filename kind
+  detection (`*_YYYYMMDD.xlsx`, day `00` means monthly), generic index-sheet parser
+  for the eight-column Occupancy, ADR, and RevPAR blocks, and period parsing for
+  Week Of, Month To Date Ending, and full-month title formats. Participation and
+  summary sheets are skipped by checking for the metric block header.
+- Added `fact_market` (grain: STR property + week/mtd/month + period window, upsert)
+  and `ensure_hotel_str`. The STR crosswalk lives in `config.json` under
+  `str.hotels` and never creates dim_hotel rows. Unmapped properties are reported
+  and skipped. The Ansonborough (STR# 21513) is intentionally unmapped because it
+  has no portfolio row.
+- Passwords load from `.env` (`WRIGHTBI_STR_WEEKLY_PASSWORD`,
+  `WRIGHTBI_STR_MONTHLY_PASSWORD`) through the standard config override path.
+- New CLI: `ingest-str-file <path> [--kind] [--password]`.
+- Wired `vw_scorecard` RevPAR fields to `fact_market` month grain. Score rules
+  follow the legacy DAX in source units: index at or above 100 scores a point and
+  index change at or above 0.001 percent scores a point. Weekly and MTD grains do
+  not affect the scorecard; they are for the future outlook context.
+- Verified live: the 2025-07-20 weekly star loaded 26 rows (13 hotels, week and
+  MTD grains) and all 13 dim_hotel rows now carry str_id. 41 tests pass, including
+  new parse, crosswalk, and idempotency tests over a synthetic workbook.
+- Open: the monthly star password was not captured yet (a .env edit lost the line).
+  Once set, ingest `WrightInvestmentsInc_20250600.xlsx`, confirm the monthly sheet
+  title matches the `_parse_period` month pattern, and reconcile one month of
+  overall_score with the legacy PBIX 11-point scores.
+- Real STR files now live in `sample.data/str/` which is gitignored because STR
+  data is licensed. Do not commit star reports.
+
+## 2026-07-14 (CPOR backend checkpoint and end-of-day handoff)
+
+### CPOR query contract completed; production UI remains open (CPOR-EXPLORER)
+- Audited the live store and confirmed 803 amount-bearing ProfitSword item tags.
+  Added a catalog keyed by item tag, with curated common choices for rooms totals and
+  frequently reviewed rooms expense lines. Repeated descriptions do not control
+  identity.
+- Added weighted multi-month CPOR queries for current actual-or-forecast basis,
+  budget, and prior-year actual. The calculation sums selected costs and occupied
+  rooms across the range before division. It does not average monthly CPOR values.
+- Added `/api/v1/cpor/items` and `/api/v1/cpor`. The selection guard rejects a total
+  item combined with any other item to avoid obvious total-plus-component double
+  counting. Individual line items can be combined.
+- Added backend and API coverage for the catalog, weighted two-month math, endpoint
+  metadata, and selection validation. All 38 tests pass.
+- Paused before production UI wiring. The partial HTML and CSS experiment was removed,
+  leaving the last working dashboard shell intact. Next work is the CPOR Explorer UI,
+  followed by multi-month hotel detail and making Hotel Outlook the default page.
+- The end-of-day resume prompt and exact commands are at the top of
+  `docs/HANDOFF_PROMPTS.md`. CPOR-EXPLORER was released back to TODO so the next worker
+  can claim it normally.
+
+## 2026-07-14 (hotel outlook production)
+
+### Current-month hotel outlook completed (OUTLOOK-MATRIX)
+- Confirmed the active portfolio as FFA, FFC, HH2, HMB, HWJ, JHW, LKP, MRI, PPK,
+  SHA, and WIN. Added `dim_hotel.is_active`, a guarded `set-active-hotels` command,
+  and active-only hotel and Outlook API results. The two `z` crosswalk records remain
+  stored but are excluded from operating views.
+- Loaded 2026 actual, budget, and forecast from ProfitSword: 96,185 normalized rows
+  across the three scenarios. Certified accounting actuals through May 2026 and kept
+  June and July open, matching the owner-confirmed close cadence.
+- Added `forecast_freshness` with a per-hotel-month content fingerprint,
+  `last_seen_at`, and `last_changed_at`. The current month plus two following months
+  are expected every Thursday; 14 days without a detected change requests
+  confirmation. The label does not claim which user reviewed the forecast.
+- Added `GET /api/v1/outlook` with current basis, budget, dollar and percentage
+  variances, margin, rooms, CPOR, and freshness fields. Added a production Hotel
+  outlook tab that opens on the current month, supports four horizons, and keeps the
+  11-hotel percentage matrix compact.
+- Selecting a hotel-month opens real numeric detail for that period plus a full-year
+  actual-or-forecast table. The selected hotel and month are bookmarkable. Browser
+  screenshots are in `docs/mockups`; the suite passes 35 tests.
+
+## 2026-07-14 (dashboard workshop completed)
+
+### Flexible CPOR and forward outlook researched (DASHBOARD-DESIGN)
+- Confirmed from the PBIX layout that the old CPOR page used a description slicer to
+  filter the cost numerator while occupied rooms ignored that filter. Its hotel table
+  compared current/forecast and budget dollars, CPOR, variances, and occupied rooms.
+- Audited the live store: 796 item tags and 693 descriptions are available, and many
+  descriptions repeat across departments. The new selector must key on item tag and
+  guard against selecting totals together with their component accounts.
+- Researched USALI, AFP rolling-forecast guidance, IBCS financial visualization, Oracle
+  hotel forecast reports, and current ProfitSword-based HotelData reporting.
+- Added `docs/DASHBOARD_WORKSHOP.md` with the recommended CPOR Explorer, Next 3 months,
+  Rest of year, Full-year projection, future rolling-12 option, portfolio risk table,
+  drilldown model, delivery packages, and owner choices. The backlog item remains in
+  progress until the owner selects the direction.
+- Added `/mockups` with interactive Executive Outlook, Portfolio Risk, and CPOR
+  Explorer concepts, plus browser-rendered reference images in `docs/mockups`. All
+  mock figures are explicitly labeled illustrative so they cannot be mistaken for
+  production calculations. The views are ready for owner review and selection.
+- Owner selected all three concepts and asked to replace portfolio-first Outlook with
+  an 11-hotel month-by-month operating view. Revised the mock with revenue and GOP
+  variance cells, separate forecast-freshness warnings, and an all-hotel list.
+- Added a shared, bookmarkable hotel workspace mock that opens from Outlook, Risk, and
+  CPOR. It includes monthly performance, P&L variance detail, forecast hygiene, and
+  explicit future placeholders for STR and reviewed revenue-call or executive-report
+  notes.
+- Documented a lightweight content-hash option for forecast freshness when no source
+  update timestamp exists. This detects likely staleness without storing full prior
+  forecasts. Added four production packages to BACKLOG and marked DASHBOARD-DESIGN
+  done. No production schema or calculation changed in this workshop unit.
+- Revised the approved mock after owner feedback that three-month percentages were
+  too restrictive for hotel detail. Outlook now opens on a selected single month and
+  can expand to Next 3, Rest of year, or Full year from any starting month. Clicking a
+  hotel-month opens that exact period.
+- Replaced percentage-only hotel detail with actual or forecast revenue and GOP,
+  budget and variance dollars, GOP margin, occupied rooms, and Rooms CPOR. Added a
+  selectable 12-month dollar table and made the P&L tab follow the selected month.
+
+---
+
+## 2026-07-14 (booking pace)
+
+### Sales pace snapshots and dashboard completed (BOOKING-PACE)
+- Confirmed the live ProfitSword `SalesPaceRooms` contract from the call transcript
+  and authenticated tenant. It requires `BD`, `ED`, `AsOfDate`, and one `siteTag`;
+  unlike monthly financials, it does not accept `siteGroup`.
+- Added `fact_sales_pace` at hotel, snapshot date, stay date, and booking-status grain.
+  Raw booking, account, market-segment, and sales-manager identity is never stored.
+  `sales_pace_load` records complete requested coverage, including zero-row responses,
+  so full cancellations remain visible as negative pickup.
+- Added live and offline CLI ingest, window replacement, `vw_sales_pace_daily`,
+  snapshot and comparison query functions, `/api/v1/pace/snapshots`, and
+  `/api/v1/pace`. Active OTB totals use Definite plus Tentative; other statuses remain
+  preserved as private aggregates for future funnel analysis.
+- Loaded July 1 and July 14 snapshots for stays from July 14, 2026 through January 31,
+  2027. Across 13 properties, 4,469 source booking rows became 3,125 aggregate rows.
+  Current active OTB is 16,944 room nights and $2,734,322.80 revenue; pickup is 144
+  rooms and $30,521.40, with seven properties changing.
+- Added a bookmarkable Booking pace tab with stay-window and snapshot controls,
+  portfolio summaries, property filtering, and rooms/revenue pickup detail. The live
+  browser render was checked after correcting source-status semantics.
+- Thirty-two tests pass, including endpoint parameters, privacy-minimized aggregation,
+  invalid snapshot ordering, and the zero-current-row cancellation case.
+
+---
+
+## 2026-07-14 (web dashboard)
+
+### Responsive scorecard completed (FRONTEND)
+- Added a responsive web dashboard at `/` inside the existing Flask service. It uses
+  semantic HTML, CSS, and dependency-free JavaScript, so there is no second build
+  toolchain or direct browser access to SQLite.
+- Rebuilt the four legacy views as Scorecard, CPOR, Rooms labor, and Data tabs with
+  shared period and property filters. Added portfolio summary cards, clear certified
+  actual versus open forecast messaging, financial exceptions, and a 12-month average
+  financial-score trend.
+- Added the read-only `/api/v1/scorecard/history` contract. The selected scorecard
+  renders first and the trend loads asynchronously. Filtering the monthly view to the
+  five scorecard item tags brought a live period query below one second; a full live
+  2025 trend returns 132 rows in about seven seconds without blocking the table.
+- Added tab-scoped bearer-token handling for protected APIs. The public HTML shell has
+  no data in it, and the token is sent only on API requests.
+- Twenty-eight tests pass. Desktop and phone-width renders were checked against the
+  live store. The desktop view showed 11 December 2025 properties, certified actual
+  status, summaries, trend, and exception rows correctly.
+- Booking pace is a separate follow-up because its item tags and valid as-of
+  comparison grain still need source confirmation. It is tracked as BOOKING-PACE.
+
+---
+
+## 2026-07-14 (period certification)
+
+### Certified actual versus open forecast selection completed (PERIOD-STATUS)
+- Added `reporting_period_status` at portfolio month grain with explicit `open` and
+  `certified_actual` states, certification timestamps, notes, idempotent upserts, and
+  CLI commands to set one month or certify every loaded month through a cutoff.
+- Added `vw_reporting_periods`. Unclassified months default to open and use forecast.
+  Certified months use actual. `vw_scorecard` retains every raw scenario but now uses
+  a single `current_*` basis consistently across revenue, GOP, CPOR, flow-through,
+  efficiency, and all score flags.
+- The periods API now exposes status, selected data basis, certification time, and
+  note. Accounting can certify the prior month around the 15th without encoding that
+  business event as a fragile calendar rule.
+- Certified all 24 loaded months through December 2025. All 132 scorecard rows for
+  2025 use actual, current-to-actual mismatches are zero, and status keys have no
+  duplicates. Financial and guest facts were not rewritten.
+- Twenty-six tests pass, including certified actual selection, open forecast
+  selection, default-open behavior, and bulk historical certification. Historical
+  forecast snapshots and daily room month-to-date presentation remain out of scope.
+
+---
+
+## 2026-07-14 (guest scores)
+
+### ProfitSword GSS integrated (GSS-ADAPTER)
+- The call transcript and legacy PBIX showed that ProfitSword already consolidates
+  brand guest surveys. Confirmed the live authenticated GSS endpoint and avoided the
+  planned separate adapter per brand.
+- Added `fact_guest_score` at site, month, and metric grain with score, quantity,
+  benchmark score, and benchmark quantity. Added normalization, idempotent upsert,
+  live `ingest-profitsword-gss`, and offline `ingest-gss-sample` paths.
+- Added `vw_guest_score_monthly` and joined it to `vw_scorecard`. Intent to Recommend
+  at 70 or above and Stay Score at 80 or above now contribute their two legacy DAX
+  points to Overall Score. Benchmarks are exposed for the future UI.
+- Loaded 2,040 rows for 2025 across 13 guest-score hotels and 139 hotel-months. All 11
+  financial hotels overlap, repeat ingest held at 2,040 rows, and duplicate keys are
+  zero. Two historical guest-only hotels remain in `dim_hotel` but do not create
+  scorecard rows without financial facts.
+- Of 132 financial scorecard rows, 84 have Intent to Recommend and 39 have Stay Score;
+  the brand metrics are mutually exclusive, so no row has both. Guest metrics awarded
+  64 score points across the portfolio-year.
+- Twenty-three tests pass across API, configuration, ProfitSword, GSS, and scorecard
+  behavior. GSS-ADAPTER is DONE; only STR remains unavailable in the 0 to 11 score.
+
+---
+
+## 2026-07-14 (API layer)
+
+### Read API completed (API-LAYER)
+- Added a Flask app over `query.py` with `GET /healthz`, `/api/v1/hotels`,
+  `/api/v1/periods`, and `/api/v1/scorecard`. Scorecard requests require year and
+  month and accept an optional hotel ID. Responses use stable `data` and `meta` JSON
+  envelopes with structured 400 and 401 errors.
+- Added optional `ADMIN_TOKEN` bearer authentication for `/api/*`; health remains open
+  for deployment probes. Local development remains open when the variable is unset.
+- Added true SQLite read-only connections for every query/API path. A missing database
+  now returns unhealthy without creating an empty file. View creation and ingest retain
+  explicit write connections.
+- Added Flask and gunicorn dependencies, local and Cloud Run startup instructions, and
+  the API contract in ARCHITECTURE. The earlier FastAPI/Flask documentation mismatch is
+  resolved in favor of the existing Flask plus gunicorn deployment standard.
+- Twenty tests pass. A real local HTTP smoke test against the live store returned
+  health OK, 11 hotels, 24 periods, and 11 scorecard rows for January 2025.
+- Credentials were briefly copied into `.env.example` during setup. They were removed,
+  and a repository scan found zero credential copies outside ignored `.env`. Rotate the
+  ProfitSword API password because it appeared in local command output during review.
+
+---
+
+## 2026-07-14 (query layer complete)
+
+### Live scorecard reconciliation completed (QUERY-LAYER)
+- Loaded 38,706 rows of 2024 actual data. All 132 2025 scorecard hotel-months now have
+  prior-year inputs, and the store still has zero duplicate natural keys.
+- Loaded 2024 primary forecast for validation only. Actual and forecast values match
+  exactly for every comparable core-tag hotel-month in both 2024 and 2025. Therefore,
+  the exported DAX measures that inconsistently label `forecast` as Actual produce the
+  same historical values as the query layer's explicit `actual` contract.
+- Independently recalculated the exported DAX logic from raw facts for all 132 live
+  2025 scorecard rows. Compared 3,696 revenue, GOP, margin, CPOR, flow-through,
+  efficiency, index, and financial-score outputs against `vw_scorecard`; zero
+  mismatches were found within rounding tolerance.
+- QUERY-LAYER is DONE. API-LAYER can now use `query.scorecard()` and `vw_scorecard` as
+  its only scorecard read boundary.
+
+---
+
+## 2026-07-14 (ProfitSword live complete)
+
+### First portfolio ingest completed (PS-LIVE)
+- Authenticated successfully against the confirmed tenant and validated January 2025
+  actuals before writing: 3,302 rows across 11 hotels with the expected ten fields and
+  all five scorecard tags.
+- Repeated the January actual ingest and held at 3,302 rows with zero duplicate natural
+  keys, confirming idempotency against the live API.
+- Loaded all 12 months of 2025 for actual, budget, and forecast. `fact_financial` now
+  holds 119,105 rows: 42,166 actual, 34,773 budget, and 42,166 forecast. Each scenario
+  covers 11 hotels and 12 periods, for 132 hotel-months per scenario.
+- Every hotel-month-scenario has RF0001, TOTOPRV, TOTGOP, TOTRMEX, and TOTRMPY. The
+  scorecard view returns 132 rows for 2025, all with actual and budget inputs. No
+  duplicate natural keys were found.
+- PS-LIVE is DONE. QUERY-LAYER can now resume; load 2024 actuals to populate prior-year
+  comparisons and reconcile selected 2025 hotel-month results.
+
+---
+
+## 2026-07-14 (ProfitSword live setup)
+
+### API contract recovered (PS-LIVE, credentials pending)
+- Confirmed the tenant at `https://wrightinvestments.profitsage.net`. The old
+  `investments.profitsword.net` configuration has no usable DNS record.
+- Extracted the legacy PBIX model and reviewed the recorded Actabl call transcript.
+  Together they confirm `/PS-Handlers/token` with a form-encoded OAuth password grant,
+  `/PS-Handlers/api/DataPortalv3/MonthlyExtended`, a 60-minute token, and the exact
+  query names `year`, `eyear`, `begmonth`, `endmonth`, `dataSetID`, `includeTotals`,
+  `includeZeroes`, plus exactly one of `siteTag` or `siteGroup`.
+- Updated the ProfitSword adapter to send the access token in both the query and
+  Bearer header, retry once on 401, preserve `siteGroup=all` as the portfolio default,
+  and keep tokens out of HTTP error messages. Actual `-3`, forecast `1`, and budget
+  `2` remain the confirmed core dataset IDs.
+- Added ignored `.env` support with process-environment precedence, a tracked
+  `.env.example`, credential validation, and direct configuration documentation.
+  Twelve tests now pass, including OAuth request shape, monthly parameters, token
+  redaction, environment precedence, and the scorecard suite.
+- The saved PBIX token is expired and the local config still had placeholders.
+  `PS-LIVE` is blocked only until `WRIGHTBI_PROFITSWORD_USERNAME` and
+  `WRIGHTBI_PROFITSWORD_PASSWORD` are filled in `pipeline/.env`. Start with one actual
+  month, then pull the full year for all three scenarios.
+- The transcript also confirms a future shortcut: ProfitSword already exposes a GSS
+  endpoint for guest scores. Revisit that before building a separate brand-feed path.
+
+---
+
+## 2026-07-14 (query layer)
+
+### Scorecard core views built (QUERY-LAYER, live validation pending)
+- Added `views.sql` with four staged, portable SQL views: monthly source aggregation,
+  prior-year alignment, core metric calculations, and the stable scorecard output.
+  The views cover actual, budget, forecast, and prior-year revenue and GOP, margins,
+  rooms CPOR, rooms labor CPOR, flow-through, sign-aware GOP efficiency, component
+  flags, the 0 to 7 financial subtotal, and the final 0 to 11 score shape.
+- Added a read-only `query.py` boundary plus `create-views` and `scorecard` CLI
+  commands. `init-db` now creates the versioned views as well as the tables. This is
+  the interface the future API and UI should use instead of reading facts directly.
+- Kept STR RevPAR and brand guest-score fields as typed `NULL` placeholders. They
+  contribute zero until those adapters exist, while `financial_score` makes the seven
+  currently available points explicit.
+- Resolved an exported-DAX naming inconsistency by treating the normalized `actual`
+  scenario as actual and exposing `forecast` separately. The architecture now records
+  that contract so a later UI cannot silently mix the two.
+- Added five standard-library tests covering the core math, prior-year joins, view
+  recreation, hotel filtering, positive flow, negative-revenue flex, and flat-revenue
+  handling. All pass. The saved ProfitSword sample also produced the expected one
+  actual-only scorecard row with all five core tag inputs.
+- Final Power BI reconciliation is still blocked on PS-LIVE because the saved sample
+  has one actual month but no budget or prior-year scenarios. Resume QUERY-LAYER after
+  the full live dataset is available and compare output within rounding before marking
+  it DONE.
+- Handoff review found one later design mismatch: API-LAYER in BACKLOG says FastAPI
+  while ARCHITECTURE says Flask plus gunicorn to match the existing deployment stack.
+  Resolve that wording before API-LAYER is claimed; no API files were changed here.
+
+---
+
 ## 2026-07-14 (later)
 
 ### Code review fixes (PIPELINE-HARDENING)

@@ -1,4 +1,5 @@
 """Turn raw source payloads into normalized fact rows."""
+import datetime
 
 def _num(v):
     try:
@@ -26,6 +27,60 @@ def financial_rows(records, scenario, source="profitsword"):
             "source": source,
         })
     return out
+
+
+def guest_score_rows(records, source="profitsword_gss"):
+    """ProfitSword GSS records to normalized monthly guest-score rows."""
+    out = []
+    for r in records:
+        period = int(r.get("period"))
+        year, month = divmod(period, 100)
+        if year < 2000 or month < 1 or month > 12:
+            raise ValueError(f"Invalid GSS period: {period}")
+        out.append({
+            "site_tag": _s(r.get("siteTag")),
+            "site_name": _s(r.get("siteName")),
+            "year": year,
+            "month": month,
+            "description": _s(r.get("description")),
+            "score": _num(r.get("amount")),
+            "quantity": _num(r.get("quantity")),
+            "benchmark_score": _num(r.get("benchmark Amount")),
+            "benchmark_quantity": _num(r.get("benchmark Quantity")),
+            "source": source,
+        })
+    return out
+
+
+def sales_pace_rows(records, source="profitsword_sales_pace"):
+    """Aggregate booking detail without retaining booking or account identity."""
+    grouped = {}
+    for record in records:
+        try:
+            stay_date = datetime.datetime.strptime(
+                _s(record.get("date")), "%m/%d/%Y"
+            ).date().isoformat()
+            as_of_date = datetime.date.fromisoformat(
+                _s(record.get("asofdate"))
+            ).isoformat()
+        except ValueError as exc:
+            raise ValueError("Invalid SalesPaceRooms date") from exc
+        key = (
+            _s(record.get("siteTag")), as_of_date, stay_date,
+            _s(record.get("status")) or "Unknown",
+        )
+        if key not in grouped:
+            grouped[key] = {
+                "site_tag": key[0], "site_name": _s(record.get("siteName")),
+                "as_of_date": as_of_date, "stay_date": stay_date,
+                "booking_status": key[3], "room_nights": 0.0,
+                "room_revenue": 0.0, "source_record_count": 0,
+                "source": source,
+            }
+        grouped[key]["room_nights"] += _num(record.get("qty"))
+        grouped[key]["room_revenue"] += _num(record.get("amt"))
+        grouped[key]["source_record_count"] += 1
+    return list(grouped.values())
 
 # --- Hotel Effectiveness --------------------------------------------------
 # HE returns XML; the parser lowercases every key, so we match on lowercase

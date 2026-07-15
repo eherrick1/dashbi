@@ -1,5 +1,4 @@
-"""Config loading. Reads pipeline/config.json (real creds, gitignored).
-Copy config.example.json -> config.json and fill in values."""
+"""Configuration with ignored .env and process-environment overrides."""
 import json, os
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # pipeline/
@@ -16,11 +15,67 @@ def db_path():
     # WRIGHTBI_DB repoints the store (tests, network mounts, shared location).
     return os.environ.get("WRIGHTBI_DB", os.path.join(data_dir(), "wrightbi.db"))
 
-def load(path=None):
+
+def _dotenv(path):
+    """Read a small KEY=VALUE .env file without adding a dependency."""
+    values = {}
+    if not os.path.exists(path):
+        return values
+    with open(path, encoding="utf-8") as f:
+        for line_number, raw in enumerate(f, 1):
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if "=" not in line:
+                raise ValueError(f"Invalid .env line {line_number}: expected KEY=VALUE")
+            key, value = line.split("=", 1)
+            key = key.strip()
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            values[key] = value
+    return values
+
+
+def _apply_env(cfg, env):
+    tenant = env.get("WRIGHTBI_PROFITSWORD_BASE")
+    if tenant:
+        if "://" in tenant:
+            tenant_url = tenant
+        elif tenant.lower().endswith(".profitsage.net"):
+            tenant_url = "https://" + tenant
+        else:
+            tenant_url = f"https://{tenant}.profitsage.net"
+        cfg.setdefault("profitsword", {})["base_url"] = tenant_url.rstrip("/")
+    overrides = {
+        "WRIGHTBI_PROFITSWORD_BASE_URL": ("profitsword", "base_url"),
+        "WRIGHTBI_PROFITSWORD_USERNAME": ("profitsword", "username"),
+        "WRIGHTBI_PROFITSWORD_PASSWORD": ("profitsword", "password"),
+        "WRIGHTBI_HE_BASE_URL": ("hotel_effectiveness", "base_url"),
+        "WRIGHTBI_HE_USERNAME": ("hotel_effectiveness", "username"),
+        "WRIGHTBI_HE_PASSWORD": ("hotel_effectiveness", "password"),
+        "WRIGHTBI_HE_REVENUE_BEARER_TOKEN": (
+            "hotel_effectiveness", "revenue_bearer_token"
+        ),
+        "WRIGHTBI_STR_WEEKLY_PASSWORD": ("str", "weekly_password"),
+        "WRIGHTBI_STR_MONTHLY_PASSWORD": ("str", "monthly_password"),
+    }
+    for env_name, (section, key) in overrides.items():
+        value = env.get(env_name)
+        if value:
+            cfg.setdefault(section, {})[key] = value
+    return cfg
+
+
+def load(path=None, env_path=None):
     path = path or os.path.join(_HERE, "config.json")
     if not os.path.exists(path):
         raise FileNotFoundError(
-            f"No config at {path}. Copy config.example.json -> config.json and fill it in."
+            f"No config at {path}. Copy config.example.json to config.json."
         )
-    with open(path) as f:
-        return json.load(f)
+    with open(path, encoding="utf-8") as f:
+        cfg = json.load(f)
+    env_path = env_path or os.path.join(_HERE, ".env")
+    env = _dotenv(env_path)
+    env.update(os.environ)
+    return _apply_env(cfg, env)

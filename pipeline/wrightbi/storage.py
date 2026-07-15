@@ -1,6 +1,7 @@
 """SQLite storage. Source-agnostic normalized schema.
 Swap to Postgres later by reimplementing connect() + dialect tweaks."""
-import sqlite3, datetime, json
+import sqlite3, datetime, hashlib, json
+from pathlib import Path
 from . import config
 
 SCHEMA = """
@@ -11,7 +12,8 @@ CREATE TABLE IF NOT EXISTS dim_hotel (
     he_location_id        TEXT,
     str_id                TEXT,
     brand                 TEXT,
-    region                TEXT
+    region                TEXT,
+    is_active             INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0, 1))
 );
 -- Partial unique index: ensure_hotel_he looks up by he_location_id, so it must
 -- be unique when present (multiple NULLs stay allowed).
@@ -24,6 +26,25 @@ CREATE TABLE IF NOT EXISTS raw_pull (
     fetched_at  TEXT, row_count INTEGER
 );
 
+-- Manual accounting close control. Unclassified periods are treated as open.
+CREATE TABLE IF NOT EXISTS reporting_period_status (
+    year INTEGER, month INTEGER,
+    status TEXT NOT NULL CHECK(status IN ('open', 'certified_actual')),
+    certified_at TEXT, note TEXT, updated_at TEXT,
+    PRIMARY KEY (year, month)
+);
+
+-- Latest observed forecast fingerprint. This detects content changes without
+-- retaining complete historical forecast versions.
+CREATE TABLE IF NOT EXISTS forecast_freshness (
+    site_tag TEXT, year INTEGER, month INTEGER,
+    content_hash TEXT NOT NULL, row_count INTEGER NOT NULL,
+    last_seen_at TEXT NOT NULL, last_changed_at TEXT NOT NULL,
+    PRIMARY KEY (site_tag, year, month)
+);
+CREATE INDEX IF NOT EXISTS ix_forecast_freshness_period
+    ON forecast_freshness(year, month);
+
 -- ProfitSword monthly extended. Grain: site + item_tag + year + month + scenario.
 CREATE TABLE IF NOT EXISTS fact_financial (
     hotel_id INTEGER, site_tag TEXT, item_tag TEXT, description TEXT,
@@ -35,6 +56,38 @@ CREATE TABLE IF NOT EXISTS fact_financial (
 CREATE INDEX IF NOT EXISTS ix_fin_tag    ON fact_financial(item_tag);
 CREATE INDEX IF NOT EXISTS ix_fin_period ON fact_financial(year, month);
 CREATE INDEX IF NOT EXISTS ix_fin_hotel  ON fact_financial(hotel_id);
+
+-- ProfitSword GSS. Grain: site + period + guest metric description.
+CREATE TABLE IF NOT EXISTS fact_guest_score (
+    hotel_id INTEGER, site_tag TEXT, year INTEGER, month INTEGER,
+    description TEXT, score REAL, quantity REAL,
+    benchmark_score REAL, benchmark_quantity REAL,
+    source TEXT DEFAULT 'profitsword_gss', loaded_at TEXT,
+    PRIMARY KEY (site_tag, year, month, description)
+);
+CREATE INDEX IF NOT EXISTS ix_gss_period ON fact_guest_score(year, month);
+CREATE INDEX IF NOT EXISTS ix_gss_hotel ON fact_guest_score(hotel_id);
+
+-- ProfitSword SalesPaceRooms, aggregated to avoid retaining booking/account names.
+-- Grain: site + snapshot date + stay date + booking status.
+CREATE TABLE IF NOT EXISTS fact_sales_pace (
+    hotel_id INTEGER, site_tag TEXT, as_of_date TEXT, stay_date TEXT,
+    booking_status TEXT, room_nights REAL, room_revenue REAL,
+    source_record_count INTEGER,
+    source TEXT DEFAULT 'profitsword_sales_pace', loaded_at TEXT,
+    PRIMARY KEY (site_tag, as_of_date, stay_date, booking_status)
+);
+CREATE INDEX IF NOT EXISTS ix_pace_snapshot
+    ON fact_sales_pace(as_of_date, stay_date);
+CREATE INDEX IF NOT EXISTS ix_pace_hotel
+    ON fact_sales_pace(hotel_id, as_of_date);
+CREATE TABLE IF NOT EXISTS sales_pace_load (
+    site_tag TEXT, as_of_date TEXT, start_date TEXT, end_date TEXT,
+    source_record_count INTEGER, loaded_at TEXT,
+    PRIMARY KEY (site_tag, as_of_date, start_date, end_date)
+);
+CREATE INDEX IF NOT EXISTS ix_pace_load_snapshot
+    ON sales_pace_load(as_of_date, start_date, end_date);
 
 -- Hotel Effectiveness employee dimension. Grain: location + eeid1.
 CREATE TABLE IF NOT EXISTS dim_employee (
@@ -69,6 +122,31 @@ CREATE TABLE IF NOT EXISTS fact_revenue (
 );
 CREATE INDEX IF NOT EXISTS ix_rev_loc ON fact_revenue(he_location_id, date);
 
+-- STR star reports (emailed Excel). Grain: STR property + grain + period.
+-- Values keep source units: occupancy and % changes are percent numbers,
+-- indexes are base-100 points, ranks are "n of m" strings.
+CREATE TABLE IF NOT EXISTS fact_market (
+    hotel_id INTEGER, str_number TEXT, grain TEXT NOT NULL
+        CHECK(grain IN ('week', 'mtd', 'month', 'ytd')),
+    year INTEGER, month INTEGER, period_start TEXT, period_end TEXT,
+    occupancy REAL, occupancy_change_pct REAL,
+    compset_occupancy REAL, compset_occupancy_change_pct REAL,
+    occupancy_index REAL, occupancy_index_change_pct REAL, occupancy_rank TEXT,
+    adr REAL, adr_change_pct REAL,
+    compset_adr REAL, compset_adr_change_pct REAL,
+    adr_index REAL, adr_index_change_pct REAL, adr_rank TEXT,
+    revpar REAL, revpar_change_pct REAL,
+    compset_revpar REAL, compset_revpar_change_pct REAL,
+    revpar_index REAL, revpar_index_change_pct REAL, revpar_rank TEXT,
+    source TEXT DEFAULT 'str_star_report', loaded_at TEXT,
+    PRIMARY KEY (str_number, grain, period_start, period_end)
+);
+CREATE INDEX IF NOT EXISTS ix_market_period ON fact_market(grain, year, month);
+CREATE INDEX IF NOT EXISTS ix_market_hotel ON fact_market(hotel_id);
+-- ensure_hotel_str looks dim_hotel up by str_id, so it must be unique when set.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_hotel_str ON dim_hotel(str_id)
+    WHERE str_id IS NOT NULL;
+
 -- HE GetCleans. Daily grain; window-replace.
 CREATE TABLE IF NOT EXISTS fact_cleans (
     hotel_id INTEGER, he_location_id TEXT, date TEXT,
@@ -78,13 +156,33 @@ CREATE TABLE IF NOT EXISTS fact_cleans (
 CREATE INDEX IF NOT EXISTS ix_cln_loc ON fact_cleans(he_location_id, date);
 """
 
-def connect():
-    con = sqlite3.connect(config.db_path())
+def connect(read_only=False):
+    path = config.db_path()
+    if read_only:
+        uri = Path(path).resolve().as_uri() + "?mode=ro"
+        con = sqlite3.connect(uri, uri=True)
+    else:
+        con = sqlite3.connect(path)
     con.execute("PRAGMA foreign_keys=ON")
     return con
 
 def init_db():
-    con = connect(); con.executescript(SCHEMA); con.commit(); con.close()
+    con = connect()
+    con.executescript(SCHEMA)
+    columns = {row[1] for row in con.execute("PRAGMA table_info(dim_hotel)")}
+    if "is_active" not in columns:
+        con.execute("ALTER TABLE dim_hotel ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
+    # Migrate fact_market created before the ytd grain existed (CHECK rebuild).
+    market_sql = con.execute("""
+        SELECT sql FROM sqlite_master WHERE type='table' AND name='fact_market'
+    """).fetchone()
+    if market_sql and "'ytd'" not in market_sql[0]:
+        con.execute("ALTER TABLE fact_market RENAME TO fact_market_old")
+        con.executescript(SCHEMA)
+        con.execute("INSERT INTO fact_market SELECT * FROM fact_market_old")
+        con.execute("DROP TABLE fact_market_old")
+    con.commit()
+    con.close()
 
 def _now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
@@ -110,9 +208,59 @@ def ensure_hotel_he(con, he_location_id, name, site_tag=None):
     cur = con.execute("INSERT INTO dim_hotel(name, he_location_id) VALUES(?,?)", (name, he_location_id))
     con.commit(); return cur.lastrowid
 
+
+def ensure_hotel_str(con, str_number, site_tag=None):
+    """Resolve hotel_id for an STR property. STR reports include properties
+    outside the portfolio store (comp-set style extras), so this never creates
+    hotels: it returns an existing row by str_id, attaches str_id through the
+    configured ProfitSword site_tag crosswalk, or returns None to skip."""
+    row = con.execute("SELECT hotel_id FROM dim_hotel WHERE str_id=?",
+                      (str(str_number),)).fetchone()
+    if row:
+        return row[0]
+    if site_tag:
+        row = con.execute(
+            "SELECT hotel_id FROM dim_hotel WHERE profitsword_site_tag=?",
+            (site_tag,)).fetchone()
+        if row:
+            con.execute("UPDATE dim_hotel SET str_id=? WHERE hotel_id=?",
+                        (str(str_number), row[0]))
+            con.commit()
+            return row[0]
+    return None
+
+
+def set_hotel_activity(active_site_tags):
+    """Set the complete active ProfitSword hotel scope."""
+    tags = {str(tag).strip() for tag in active_site_tags if str(tag).strip()}
+    con = connect()
+    try:
+        con.execute("UPDATE dim_hotel SET is_active = 0")
+        if tags:
+            placeholders = ",".join("?" for _ in tags)
+            con.execute(
+                f"UPDATE dim_hotel SET is_active = 1 "
+                f"WHERE profitsword_site_tag IN ({placeholders})",
+                sorted(tags),
+            )
+        con.commit()
+    finally:
+        con.close()
+
 # --- ProfitSword ----------------------------------------------------------
 def upsert_financial(rows):
     con = connect(); now = _now(); n = 0
+    forecast_groups = {}
+    for row in rows:
+        if str(row.get("scenario", "")).lower() != "forecast":
+            continue
+        key = (str(row["site_tag"]), int(row["year"]), int(row["month"]))
+        forecast_groups.setdefault(key, []).append({
+            "item_tag": row.get("item_tag"),
+            "account_number": row.get("account_number"),
+            "stat": row.get("stat"),
+            "amt": row.get("amt"),
+        })
     for r in rows:
         hid = ensure_hotel(con, r["site_tag"], r["site_name"])
         con.execute("""
@@ -128,7 +276,222 @@ def upsert_financial(rows):
               r["stat_account"], r["year"], r["month"], r["scenario"], r["stat"], r["amt"],
               r["source"], now))
         n += 1
+    for (site_tag, year, month), values in forecast_groups.items():
+        canonical = json.dumps(
+            sorted(values, key=lambda value: (
+                str(value["item_tag"]), str(value["account_number"])
+            )),
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        content_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        con.execute("""
+            INSERT INTO forecast_freshness
+              (site_tag, year, month, content_hash, row_count,
+               last_seen_at, last_changed_at)
+            VALUES (?,?,?,?,?,?,?)
+            ON CONFLICT(site_tag, year, month) DO UPDATE SET
+              content_hash=excluded.content_hash,
+              row_count=excluded.row_count,
+              last_seen_at=excluded.last_seen_at,
+              last_changed_at=CASE
+                WHEN forecast_freshness.content_hash <> excluded.content_hash
+                  OR forecast_freshness.row_count <> excluded.row_count
+                THEN excluded.last_changed_at
+                ELSE forecast_freshness.last_changed_at
+              END
+        """, (site_tag, year, month, content_hash, len(values), now, now))
     con.commit(); con.close(); return n
+
+
+def upsert_guest_scores(rows):
+    con = connect(); now = _now(); n = 0
+    for r in rows:
+        hid = ensure_hotel(con, r["site_tag"], r["site_name"])
+        con.execute("""
+            INSERT INTO fact_guest_score
+              (hotel_id, site_tag, year, month, description, score, quantity,
+               benchmark_score, benchmark_quantity, source, loaded_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(site_tag, year, month, description) DO UPDATE SET
+              hotel_id=excluded.hotel_id, score=excluded.score,
+              quantity=excluded.quantity,
+              benchmark_score=excluded.benchmark_score,
+              benchmark_quantity=excluded.benchmark_quantity,
+              source=excluded.source, loaded_at=excluded.loaded_at
+        """, (hid, r["site_tag"], r["year"], r["month"], r["description"],
+              r["score"], r["quantity"], r["benchmark_score"],
+              r["benchmark_quantity"], r["source"], now))
+        n += 1
+    con.commit(); con.close(); return n
+
+
+def replace_sales_pace(site_tag, as_of_date, start, end, rows):
+    """Replace one hotel's complete pace snapshot window."""
+    con = connect(); now = _now()
+    try:
+        con.execute("""
+            DELETE FROM fact_sales_pace
+            WHERE site_tag = ? AND as_of_date = ?
+              AND stay_date BETWEEN ? AND ?
+        """, (site_tag, as_of_date, start, end))
+        n = 0
+        for row in rows:
+            if row["site_tag"] != site_tag or row["as_of_date"] != as_of_date:
+                raise ValueError("sales pace row does not match replacement window")
+            if not start <= row["stay_date"] <= end:
+                raise ValueError("sales pace row falls outside replacement window")
+            hotel_id = ensure_hotel(con, row["site_tag"], row["site_name"])
+            con.execute("""
+                INSERT INTO fact_sales_pace
+                  (hotel_id, site_tag, as_of_date, stay_date, booking_status,
+                   room_nights, room_revenue, source_record_count, source, loaded_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?)
+            """, (
+                hotel_id, row["site_tag"], row["as_of_date"], row["stay_date"],
+                row["booking_status"], row["room_nights"], row["room_revenue"],
+                row["source_record_count"], row["source"], now,
+            ))
+            n += 1
+        con.execute("""
+            INSERT INTO sales_pace_load
+              (site_tag, as_of_date, start_date, end_date,
+               source_record_count, loaded_at)
+            VALUES (?,?,?,?,?,?)
+            ON CONFLICT(site_tag, as_of_date, start_date, end_date) DO UPDATE SET
+              source_record_count=excluded.source_record_count,
+              loaded_at=excluded.loaded_at
+        """, (
+            site_tag, as_of_date, start, end,
+            sum(row["source_record_count"] for row in rows), now,
+        ))
+        con.commit()
+        return n
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
+def profitsword_sites():
+    """Return financial hotels for site-by-site source calls."""
+    con = connect(read_only=True)
+    try:
+        return con.execute("""
+            SELECT profitsword_site_tag, name
+            FROM dim_hotel
+            WHERE profitsword_site_tag IS NOT NULL
+            ORDER BY profitsword_site_tag
+        """).fetchall()
+    finally:
+        con.close()
+
+
+def set_period_status(year, month, status, note=None):
+    if month < 1 or month > 12:
+        raise ValueError("month must be between 1 and 12")
+    if status not in ("open", "certified_actual"):
+        raise ValueError("status must be open or certified_actual")
+    now = _now()
+    certified_at = now if status == "certified_actual" else None
+    con = connect()
+    try:
+        con.execute("""
+            INSERT INTO reporting_period_status
+              (year, month, status, certified_at, note, updated_at)
+            VALUES (?,?,?,?,?,?)
+            ON CONFLICT(year, month) DO UPDATE SET
+              status=excluded.status,
+              certified_at=CASE
+                WHEN reporting_period_status.status = 'certified_actual'
+                 AND excluded.status = 'certified_actual'
+                THEN reporting_period_status.certified_at
+                ELSE excluded.certified_at
+              END,
+              note=excluded.note,
+              updated_at=excluded.updated_at
+        """, (year, month, status, certified_at, note, now))
+        con.commit()
+    finally:
+        con.close()
+
+
+def certify_through(year, month, note=None):
+    """Certify every loaded financial period through the supplied year-month."""
+    if month < 1 or month > 12:
+        raise ValueError("month must be between 1 and 12")
+    now = _now()
+    con = connect()
+    try:
+        periods = con.execute("""
+            SELECT DISTINCT year, month
+            FROM fact_financial
+            WHERE year < ? OR (year = ? AND month <= ?)
+        """, (year, year, month)).fetchall()
+        for period_year, period_month in periods:
+            con.execute("""
+                INSERT INTO reporting_period_status
+                  (year, month, status, certified_at, note, updated_at)
+                VALUES (?,?,'certified_actual',?,?,?)
+                ON CONFLICT(year, month) DO UPDATE SET
+                  status=excluded.status,
+                  certified_at=CASE
+                    WHEN reporting_period_status.status = 'certified_actual'
+                    THEN reporting_period_status.certified_at
+                    ELSE excluded.certified_at
+                  END,
+                  note=excluded.note,
+                  updated_at=excluded.updated_at
+            """, (period_year, period_month, now, note, now))
+        con.commit()
+        return len(periods)
+    finally:
+        con.close()
+
+# --- STR star reports -------------------------------------------------------
+MARKET_METRIC_COLS = [
+    "occupancy", "occupancy_change_pct",
+    "compset_occupancy", "compset_occupancy_change_pct",
+    "occupancy_index", "occupancy_index_change_pct", "occupancy_rank",
+    "adr", "adr_change_pct", "compset_adr", "compset_adr_change_pct",
+    "adr_index", "adr_index_change_pct", "adr_rank",
+    "revpar", "revpar_change_pct", "compset_revpar", "compset_revpar_change_pct",
+    "revpar_index", "revpar_index_change_pct", "revpar_rank",
+]
+
+def upsert_market(rows, crosswalk):
+    """Upsert STR rows. crosswalk maps str_number -> ProfitSword site_tag.
+    Returns (stored_count, skipped) where skipped lists unmapped properties."""
+    con = connect(); now = _now(); n = 0; skipped = {}
+    try:
+        for r in rows:
+            str_number = str(r["str_number"])
+            hid = ensure_hotel_str(con, str_number, crosswalk.get(str_number))
+            if hid is None:
+                skipped[str_number] = r.get("hotel_name", "")
+                continue
+            metric_values = [r.get(c) for c in MARKET_METRIC_COLS]
+            assignments = ", ".join(
+                f"{c}=excluded.{c}" for c in MARKET_METRIC_COLS)
+            con.execute(f"""
+                INSERT INTO fact_market
+                  (hotel_id, str_number, grain, year, month,
+                   period_start, period_end, {", ".join(MARKET_METRIC_COLS)},
+                   source, loaded_at)
+                VALUES ({",".join("?" * (7 + len(MARKET_METRIC_COLS) + 2))})
+                ON CONFLICT(str_number, grain, period_start, period_end)
+                DO UPDATE SET hotel_id=excluded.hotel_id, year=excluded.year,
+                  month=excluded.month, {assignments},
+                  source=excluded.source, loaded_at=excluded.loaded_at
+            """, (hid, str_number, r["grain"], r["year"], r["month"],
+                  r["period_start"], r["period_end"], *metric_values,
+                  "str_star_report", now))
+            n += 1
+        con.commit()
+        return n, skipped
+    finally:
+        con.close()
 
 # --- Hotel Effectiveness --------------------------------------------------
 def upsert_employees(rows, site_tag=None):
@@ -212,6 +575,11 @@ def log_pull(source, endpoint, params, row_count):
 
 def counts():
     con = connect(); out = {}
-    for t in ("dim_hotel","dim_employee","fact_financial","fact_labor","fact_revenue","fact_cleans","raw_pull"):
+    for t in ("dim_hotel","dim_employee","reporting_period_status",
+              "forecast_freshness",
+              "fact_financial","fact_guest_score","fact_sales_pace",
+              "sales_pace_load",
+              "fact_labor","fact_revenue","fact_cleans","fact_market",
+              "raw_pull"):
         out[t] = con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
     con.close(); return out

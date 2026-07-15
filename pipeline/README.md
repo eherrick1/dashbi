@@ -25,7 +25,17 @@ pipeline/
 cd pipeline
 python -m pip install -r requirements.txt      # just 'requests'
 cp config.example.json config.json             # then edit creds + confirm endpoints
+cp .env.example .env                           # put secrets in this ignored file
 ```
+
+Credentials in `.env` override matching values in `config.json`. Process environment
+variables override both. The supported secret variables are
+`WRIGHTBI_PROFITSWORD_USERNAME`, `WRIGHTBI_PROFITSWORD_PASSWORD`,
+`WRIGHTBI_HE_USERNAME`, `WRIGHTBI_HE_PASSWORD`, and
+`WRIGHTBI_HE_REVENUE_BEARER_TOKEN`. Tenant URLs can be overridden with
+`WRIGHTBI_PROFITSWORD_BASE_URL` and `WRIGHTBI_HE_BASE_URL`. The Postman-style
+`WRIGHTBI_PROFITSWORD_BASE=wrightinvestments` is also supported; an explicit full URL
+takes precedence.
 
 ## Commands
 
@@ -35,8 +45,78 @@ python -m wrightbi.cli init-db
 python -m wrightbi.cli ingest-sample ../sample.data/response.json --scenario actual
 # Live: pull each configured scenario (actual/budget/forecast), tag + upsert
 python -m wrightbi.cli ingest-profitsword --year 2025 --begin-month 1 --end-month 12
+# Set the complete active property scope. Quote the value to preserve leading zeros.
+python -m wrightbi.cli set-active-hotels --site-tags '049,026,034,057,041,028,048,447,054,046,079'
+# Live sales pace snapshots, one call per loaded property
+python -m wrightbi.cli ingest-profitsword-pace --start 2026-07-14 --end 2027-01-31 --as-of 2026-07-14
+# Offline validation with a saved SalesPaceRooms response
+python -m wrightbi.cli ingest-pace-sample pace.json --start 2026-07-14 --end 2027-01-31 --as-of 2026-07-14
+# Rebuild the versioned SQL views, then query one scorecard period as JSON
+python -m wrightbi.cli create-views
+# Accounting control: certify all loaded months through a closed period
+python -m wrightbi.cli certify-through --year 2025 --month 12 --note "Historical accounting actuals"
+# Reopen one month if accounting has not certified it
+python -m wrightbi.cli set-period-status --year 2026 --month 6 --status open
+python -m wrightbi.cli scorecard --year 2025 --month 1
 python -m wrightbi.cli status
 ```
+
+## Scorecard query layer
+
+`wrightbi/views.sql` is the read contract between the normalized store and every
+future API or UI. It builds five staged views:
+
+1. `vw_financial_monthly` pivots the five ProfitSword tags into explicit actual,
+   budget, and forecast columns.
+2. `vw_reporting_periods` exposes each month's accounting status and selected basis.
+3. `vw_scorecard_periods` selects one complete current scenario and joins the same
+   month last year.
+4. `vw_scorecard_metrics` calculates margins, CPOR, variances, flow-through, and GOP
+   efficiency.
+5. `vw_scorecard` adds the 0 to 11 score contract and component flags.
+
+The two STR fields remain typed `NULL` placeholders until that source lands.
+ProfitSword GSS supplies Intent to Recommend and Stay Score. `financial_score` reports
+the 0 to 7 financial subtotal; `overall_score` remains on the final 0 to 11 scale, with
+unavailable inputs contributing zero as they do in the legacy DAX.
+
+`init-db` creates both tables and views. Use `create-views` after editing `views.sql`.
+The `scorecard` command accepts an optional `--hotel-id` and emits JSON from the same
+read-only function the API layer should use.
+
+## Read API
+
+The Flask API exposes the query layer without reading facts directly:
+
+```bash
+cd C:\Users\edwar\Wright.BI\pipeline
+python -m flask --app wrightbi.api run --port 5087
+# Production on Linux or Cloud Run:
+gunicorn --bind :8080 wrightbi.api:app
+```
+
+Open `http://127.0.0.1:5087/` for the dashboard. Run from the `pipeline` directory so
+Python can import the `wrightbi` package. The responsive UI contains Scorecard,
+Hotel outlook, CPOR, Rooms labor, Data, and Booking pace views with shared property
+filters. It also
+shows the accounting basis, financial exceptions, portfolio summaries, and a year
+trend. No frontend build step is required.
+
+Endpoints are `GET /healthz`, `GET /api/v1/hotels`, `GET /api/v1/periods`,
+`GET /api/v1/outlook`, `GET /api/v1/cpor/items`,
+`GET /api/v1/cpor?year=2026&start_month=7&end_month=9&item_tag=TOTRMEX`, and
+`GET /api/v1/scorecard?year=2025&month=1&hotel_id=1`. The trend uses
+`GET /api/v1/scorecard/history?year=2025&hotel_id=1`. `hotel_id` is optional. Set
+`ADMIN_TOKEN` to require `Authorization: Bearer <token>` on `/api/*`; leave it unset
+for local development. Health remains unauthenticated for deployment probes. Period
+rows include `period_status`, `data_basis`, certification time, and an optional note.
+
+Booking pace uses `GET /api/v1/pace/snapshots` and
+`GET /api/v1/pace?start=2026-07-14&end=2027-01-31&as_of=2026-07-14&compare_as_of=2026-07-01`.
+The live endpoint is `SalesPaceRooms` with exact parameters `BD`, `ED`, `AsOfDate`,
+and `siteTag`. It does not accept `siteGroup`, so portfolio ingest loops sites. The
+pipeline stores only daily status aggregates and explicit coverage, never booking or
+account identity. On-the-books totals mean Definite plus Tentative.
 
 ## How scenarios work (important)
 
@@ -49,6 +129,13 @@ scenario based on which `datasetId` was requested:
 | budget   | 2         |
 | forecast | 1         |
 
+The scorecard never mixes scenarios within a month. A `certified_actual` month uses
+the complete actual scenario for every current measure. An `open` or unclassified
+month uses the complete primary forecast scenario. Raw scenario columns remain
+available for inspection. Accounting usually certifies the prior month around the
+15th, but this remains an explicit command instead of a calendar assumption. Daily
+room actuals and historical forecast snapshots are not part of this full-month view.
+
 `ingest-profitsword` pulls each one, tags it, and unions them into `fact_financial` —
 which is exactly what the Power BI model relied on downstream.
 
@@ -56,23 +143,29 @@ which is exactly what the Power BI model relied on downstream.
 
 The entire Balanced Scorecard keys off just five ProfitSword item tags:
 `RF0001` (occupied rooms), `TOTOPRV` (total operating revenue), `TOTGOP` (GOP),
-`TOTRMEX` (total rooms expense), `TOTRMPY` (rooms labor). RevPAR Index and guest
-scores come from STR and the brands, not ProfitSword.
+`TOTRMEX` (total rooms expense), `TOTRMPY` (rooms labor). RevPAR Index comes from STR.
+Guest scores are available through ProfitSword's consolidated GSS endpoint.
+
+```bash
+python -m wrightbi.cli ingest-profitsword-gss --year 2025
+# Offline validation with a saved GSS response:
+python -m wrightbi.cli ingest-gss-sample saved_gss.json
+```
 
 **Recommended:** ask Nathan to build an item-list ID containing these (plus any you
 want room to grow into), put it in `config.json` as `scorecard_item_list_id`, and the
 per-hotel monthly payload drops from ~320 rows to ~5.
 
-## TODO before first live run
+## Confirmed live API contract
 
-The endpoint paths, token request body, and token response field in `config.json` are
-best-guess defaults. Confirm them against Nathan's Postman collection and adjust:
+The Wright Investments tenant uses
+`https://wrightinvestments.profitsage.net`. Authentication is a form-encoded OAuth
+password grant at `/PS-Handlers/token`; the returned 60-minute token is cached and
+sent to `/PS-Handlers/api/DataPortalv3/MonthlyExtended` as both `access_token` and a
+Bearer header. The exact monthly parameters and casing are covered by adapter tests.
 
-- `endpoints.token` / `endpoints.monthly_extended`
-- token request body shape (JSON `{username,password}` assumed)
-- `token_response_field` (the JSON key holding the token)
-
-Everything is config-driven, so no code changes needed to match the collection.
+The first live 2025 load was completed for all 11 hotels and all three core scenarios.
+Put API credentials in the ignored `.env`, not in the tracked example configuration.
 
 ## Notes
 

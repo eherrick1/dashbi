@@ -1,0 +1,500 @@
+"""Read-only query layer over the normalized Wright.BI store."""
+import datetime
+import sqlite3
+from pathlib import Path
+
+from . import storage
+
+
+VIEWS_SQL = Path(__file__).with_name("views.sql")
+
+
+CPOR_FAVORITES = {
+    "TOTRMEX": (1, "Total rooms expense"),
+    "TOTRMPY": (2, "Rooms payroll"),
+    "TOTRMLB": (3, "Rooms labor"),
+    "TOTRMOE": (4, "Rooms other expenses"),
+    "I00052": (5, "Cleaning supplies"),
+    "I00065": (6, "Guest supplies"),
+    "I00067": (7, "Laundry and dry cleaning"),
+    "I00069": (8, "Linen"),
+    "I00070": (9, "Operating supplies"),
+}
+
+
+def create_views():
+    """Create or replace the scorecard views from the versioned SQL definition."""
+    con = storage.connect()
+    try:
+        con.executescript(VIEWS_SQL.read_text(encoding="utf-8"))
+        con.commit()
+    finally:
+        con.close()
+
+
+def scorecard(year, month, hotel_id=None):
+    """Return scorecard rows for one period, optionally filtered to one hotel."""
+    sql = "SELECT * FROM vw_scorecard WHERE year = ? AND month = ?"
+    params = [year, month]
+    if hotel_id is not None:
+        sql += " AND hotel_id = ?"
+        params.append(hotel_id)
+    sql += " ORDER BY hotel_name, hotel_id"
+
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        return [dict(row) for row in con.execute(sql, params).fetchall()]
+    finally:
+        con.close()
+
+
+def scorecard_history(year, hotel_id=None):
+    """Return every scorecard month in a year for portfolio trend views."""
+    sql = "SELECT * FROM vw_scorecard WHERE year = ? AND month = ?"
+    if hotel_id is not None:
+        sql += " AND hotel_id = ?"
+    sql += " ORDER BY hotel_name, hotel_id"
+
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        months = con.execute("""
+            SELECT month FROM vw_reporting_periods
+            WHERE year = ? ORDER BY month
+        """, (year,)).fetchall()
+        rows = []
+        for month_row in months:
+            params = [year, month_row["month"]]
+            if hotel_id is not None:
+                params.append(hotel_id)
+            rows.extend(dict(row) for row in con.execute(sql, params).fetchall())
+        return rows
+    finally:
+        con.close()
+
+
+def hotels():
+    """Return hotels available to scorecard consumers."""
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        rows = con.execute("""
+            SELECT hotel_id, name AS hotel_name,
+                   profitsword_site_tag AS site_tag,
+                   he_location_id, brand, region, is_active
+            FROM dim_hotel
+            WHERE is_active = 1
+            ORDER BY name, hotel_id
+        """).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        con.close()
+
+
+def cpor_items(year=None):
+    """Return amount-bearing ProfitSword items available for CPOR analysis."""
+    sql = """
+        SELECT f.item_tag, MIN(f.description) AS description,
+               COUNT(DISTINCT f.hotel_id) AS hotel_count,
+               COUNT(*) AS row_count
+        FROM fact_financial AS f
+        JOIN dim_hotel AS h ON h.hotel_id = f.hotel_id
+        WHERE h.is_active = 1 AND f.amt IS NOT NULL
+    """
+    params = []
+    if year is not None:
+        sql += " AND f.year = ?"
+        params.append(year)
+    sql += " GROUP BY f.item_tag ORDER BY description, f.item_tag"
+
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        items = []
+        for source in con.execute(sql, params).fetchall():
+            row = dict(source)
+            favorite = CPOR_FAVORITES.get(row["item_tag"].upper())
+            row["is_total"] = row["item_tag"].upper().startswith("TOT")
+            row["is_favorite"] = favorite is not None
+            row["favorite_order"] = favorite[0] if favorite else None
+            row["display_name"] = favorite[1] if favorite else row["description"]
+            items.append(row)
+        return sorted(
+            items,
+            key=lambda item: (
+                0 if item["is_favorite"] else 1,
+                item["favorite_order"] or 9999,
+                (item["description"] or "").casefold(),
+                item["item_tag"],
+            ),
+        )
+    finally:
+        con.close()
+
+
+def cpor(year, start_month, end_month, item_tags, hotel_id=None):
+    """Return weighted CPOR for selected items over a contiguous month range."""
+    tags = list(dict.fromkeys(
+        str(tag).strip().upper() for tag in item_tags if str(tag).strip()
+    ))
+    if not tags:
+        raise ValueError("At least one item_tag is required")
+    if len(tags) > 1 and any(tag.startswith("TOT") for tag in tags):
+        raise ValueError(
+            "Total items cannot be combined with other items because that can double count costs"
+        )
+
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        placeholders = ", ".join("?" for _ in tags)
+        known = {
+            row["item_tag"].upper(): dict(row)
+            for row in con.execute(f"""
+                SELECT f.item_tag, MIN(f.description) AS description
+                FROM fact_financial AS f
+                JOIN dim_hotel AS h ON h.hotel_id = f.hotel_id
+                WHERE h.is_active = 1 AND f.amt IS NOT NULL
+                  AND UPPER(f.item_tag) IN ({placeholders})
+                GROUP BY f.item_tag
+            """, tags).fetchall()
+        }
+        unknown = [tag for tag in tags if tag not in known]
+        if unknown:
+            raise ValueError(f"Unknown amount-bearing item_tag: {', '.join(unknown)}")
+
+        hotel_clause = ""
+        hotel_params = []
+        if hotel_id is not None:
+            hotel_clause = " AND h.hotel_id = ?"
+            hotel_params.append(hotel_id)
+
+        sql = f"""
+            WITH selected_hotels AS (
+                SELECT h.hotel_id, h.name AS hotel_name,
+                       h.profitsword_site_tag AS site_tag
+                FROM dim_hotel AS h
+                WHERE h.is_active = 1{hotel_clause}
+            ),
+            selected_periods AS (
+                SELECT year, month, data_basis
+                FROM vw_reporting_periods
+                WHERE year = ? AND month BETWEEN ? AND ?
+            ),
+            costs AS (
+                SELECT f.hotel_id,
+                       SUM(CASE WHEN f.scenario = p.data_basis THEN f.amt END)
+                           AS current_cost,
+                       SUM(CASE WHEN f.scenario = 'budget' THEN f.amt END)
+                           AS budget_cost,
+                       COUNT(CASE WHEN f.scenario = p.data_basis THEN 1 END)
+                           AS current_cost_row_count,
+                       COUNT(CASE WHEN f.scenario = 'budget' THEN 1 END)
+                           AS budget_cost_row_count
+                FROM fact_financial AS f
+                JOIN selected_hotels AS h ON h.hotel_id = f.hotel_id
+                JOIN selected_periods AS p
+                  ON p.year = f.year AND p.month = f.month
+                WHERE UPPER(f.item_tag) IN ({placeholders}) AND f.amt IS NOT NULL
+                GROUP BY f.hotel_id
+            ),
+            rooms AS (
+                SELECT f.hotel_id,
+                       SUM(CASE WHEN f.scenario = p.data_basis THEN f.stat END)
+                           AS current_rooms,
+                       SUM(CASE WHEN f.scenario = 'budget' THEN f.stat END)
+                           AS budget_rooms,
+                       COUNT(CASE WHEN f.scenario = p.data_basis THEN 1 END)
+                           AS current_room_month_count,
+                       COUNT(CASE WHEN f.scenario = 'budget' THEN 1 END)
+                           AS budget_room_month_count
+                FROM fact_financial AS f
+                JOIN selected_hotels AS h ON h.hotel_id = f.hotel_id
+                JOIN selected_periods AS p
+                  ON p.year = f.year AND p.month = f.month
+                WHERE UPPER(f.item_tag) = 'RF0001' AND f.stat IS NOT NULL
+                GROUP BY f.hotel_id
+            ),
+            prior_costs AS (
+                SELECT f.hotel_id, SUM(f.amt) AS prior_year_cost
+                FROM fact_financial AS f
+                JOIN selected_hotels AS h ON h.hotel_id = f.hotel_id
+                WHERE f.year = ? AND f.month BETWEEN ? AND ?
+                  AND f.scenario = 'actual'
+                  AND UPPER(f.item_tag) IN ({placeholders}) AND f.amt IS NOT NULL
+                GROUP BY f.hotel_id
+            ),
+            prior_rooms AS (
+                SELECT f.hotel_id, SUM(f.stat) AS prior_year_rooms,
+                       COUNT(*) AS prior_room_month_count
+                FROM fact_financial AS f
+                JOIN selected_hotels AS h ON h.hotel_id = f.hotel_id
+                WHERE f.year = ? AND f.month BETWEEN ? AND ?
+                  AND f.scenario = 'actual'
+                  AND UPPER(f.item_tag) = 'RF0001' AND f.stat IS NOT NULL
+                GROUP BY f.hotel_id
+            )
+            SELECT h.hotel_id, h.hotel_name, h.site_tag,
+                   c.current_cost, c.budget_cost,
+                   c.current_cost_row_count, c.budget_cost_row_count,
+                   r.current_rooms, r.budget_rooms,
+                   r.current_room_month_count, r.budget_room_month_count,
+                   pc.prior_year_cost, pr.prior_year_rooms,
+                   pr.prior_room_month_count
+            FROM selected_hotels AS h
+            LEFT JOIN costs AS c ON c.hotel_id = h.hotel_id
+            LEFT JOIN rooms AS r ON r.hotel_id = h.hotel_id
+            LEFT JOIN prior_costs AS pc ON pc.hotel_id = h.hotel_id
+            LEFT JOIN prior_rooms AS pr ON pr.hotel_id = h.hotel_id
+            ORDER BY h.hotel_name, h.hotel_id
+        """
+        params = [
+            *hotel_params, year, start_month, end_month, *tags,
+            year - 1, start_month, end_month, *tags,
+            year - 1, start_month, end_month,
+        ]
+        month_count = end_month - start_month + 1
+        rows = []
+        for source in con.execute(sql, params).fetchall():
+            row = dict(source)
+            current_cost = row["current_cost"]
+            budget_cost = row["budget_cost"]
+            prior_cost = row["prior_year_cost"]
+            current_rooms = row["current_rooms"]
+            budget_rooms = row["budget_rooms"]
+            prior_rooms = row["prior_year_rooms"]
+            row["current_cpor"] = (
+                current_cost / current_rooms
+                if current_cost is not None and current_rooms not in (None, 0) else None
+            )
+            row["budget_cpor"] = (
+                budget_cost / budget_rooms
+                if budget_cost is not None and budget_rooms not in (None, 0) else None
+            )
+            row["prior_year_cpor"] = (
+                prior_cost / prior_rooms
+                if prior_cost is not None and prior_rooms not in (None, 0) else None
+            )
+            row["cost_variance"] = (
+                current_cost - budget_cost
+                if current_cost is not None and budget_cost is not None else None
+            )
+            row["cpor_variance"] = (
+                row["current_cpor"] - row["budget_cpor"]
+                if row["current_cpor"] is not None and row["budget_cpor"] is not None
+                else None
+            )
+            row["cpor_variance_percent"] = (
+                row["current_cpor"] / row["budget_cpor"] - 1
+                if row["current_cpor"] is not None
+                and row["budget_cpor"] not in (None, 0) else None
+            )
+            row["cpor_vs_prior_year"] = (
+                row["current_cpor"] - row["prior_year_cpor"]
+                if row["current_cpor"] is not None
+                and row["prior_year_cpor"] is not None else None
+            )
+            row["month_count"] = month_count
+            row["selected_item_count"] = len(tags)
+            rows.append(row)
+        return rows
+    finally:
+        con.close()
+
+
+def outlook(year, start_month, end_month, hotel_id=None, as_of=None):
+    """Return active hotel-month financial outlook rows and freshness signals."""
+    as_of_date = as_of or datetime.date.today()
+    sql = """
+        SELECT s.hotel_id, s.hotel_name, s.site_tag, s.year, s.month,
+               s.period_status, s.data_basis,
+               s.current_revenue, s.budget_revenue, s.revenue_variance,
+               s.current_gop, s.budget_gop, s.gop_variance,
+               s.current_gop_margin, s.budget_gop_margin,
+               s.current_occupied_rooms, s.budget_occupied_rooms,
+               s.current_rooms_expense, s.budget_rooms_expense,
+               s.current_rooms_cpor, s.budget_rooms_cpor,
+               f.last_seen_at AS forecast_last_seen_at,
+               f.last_changed_at AS forecast_last_changed_at
+        FROM vw_scorecard AS s
+        JOIN dim_hotel AS h ON h.hotel_id = s.hotel_id
+        LEFT JOIN forecast_freshness AS f
+          ON f.site_tag = s.site_tag AND f.year = s.year AND f.month = s.month
+        WHERE h.is_active = 1 AND s.year = ? AND s.month BETWEEN ? AND ?
+    """
+    params = [year, start_month, end_month]
+    if hotel_id is not None:
+        sql += " AND s.hotel_id = ?"
+        params.append(hotel_id)
+    sql += " ORDER BY s.hotel_name, s.hotel_id, s.month"
+
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        rows = []
+        for source in con.execute(sql, params).fetchall():
+            row = dict(source)
+            budget_revenue = row["budget_revenue"]
+            budget_gop = row["budget_gop"]
+            row["revenue_variance_percent"] = (
+                row["current_revenue"] / budget_revenue - 1
+                if budget_revenue not in (None, 0) and row["current_revenue"] is not None
+                else None
+            )
+            row["gop_variance_percent"] = (
+                row["current_gop"] / budget_gop - 1
+                if budget_gop not in (None, 0) and row["current_gop"] is not None
+                else None
+            )
+            month_offset = (row["year"] - as_of_date.year) * 12 + row["month"] - as_of_date.month
+            row["forecast_refresh_required"] = (
+                row["data_basis"] == "forecast" and 0 <= month_offset <= 2
+            )
+            changed_at = row["forecast_last_changed_at"]
+            age_days = None
+            if changed_at:
+                changed_date = datetime.datetime.fromisoformat(changed_at).date()
+                age_days = max(0, (as_of_date - changed_date).days)
+            row["forecast_age_days"] = age_days
+            if row["data_basis"] == "actual":
+                row["forecast_freshness_status"] = "certified_actual"
+            elif not row["forecast_refresh_required"]:
+                row["forecast_freshness_status"] = "not_required"
+            elif age_days is None:
+                row["forecast_freshness_status"] = "unknown"
+            elif age_days >= 14:
+                row["forecast_freshness_status"] = "confirmation_needed"
+            else:
+                row["forecast_freshness_status"] = "current"
+            rows.append(row)
+        return rows
+    finally:
+        con.close()
+
+
+def periods():
+    """Return available financial periods and their reporting basis."""
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        rows = con.execute("""
+            SELECT year, month, period_status, data_basis,
+                   certified_at, status_note
+            FROM vw_reporting_periods
+            ORDER BY year DESC, month DESC
+        """).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        con.close()
+
+
+def pace_snapshots():
+    """Return loaded sales-pace snapshots and their coverage."""
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        rows = con.execute("""
+            SELECT as_of_date, MIN(start_date) AS coverage_start,
+                   MAX(end_date) AS coverage_end,
+                   COUNT(DISTINCT site_tag) AS hotel_count,
+                   MAX(loaded_at) AS loaded_at
+            FROM sales_pace_load
+            GROUP BY as_of_date
+            ORDER BY as_of_date DESC
+        """).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        con.close()
+
+
+def sales_pace(start, end, as_of_date, compare_as_of_date, hotel_id=None):
+    """Compare one covered on-the-books snapshot to another."""
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        def covered(snapshot):
+            sql = """
+                SELECT DISTINCT h.hotel_id, h.name AS hotel_name,
+                       h.profitsword_site_tag AS site_tag
+                FROM sales_pace_load AS l
+                JOIN dim_hotel AS h
+                  ON h.profitsword_site_tag = l.site_tag
+                WHERE l.as_of_date = ?
+                  AND l.start_date <= ? AND l.end_date >= ?
+            """
+            params = [snapshot, start, end]
+            if hotel_id is not None:
+                sql += " AND h.hotel_id = ?"
+                params.append(hotel_id)
+            return {row["hotel_id"]: dict(row) for row in con.execute(sql, params)}
+
+        def values(snapshot):
+            sql = """
+                SELECT hotel_id,
+                       SUM(room_nights) AS room_nights,
+                       SUM(room_revenue) AS room_revenue,
+                       SUM(definite_room_nights) AS definite_room_nights,
+                       SUM(definite_room_revenue) AS definite_room_revenue,
+                       SUM(tentative_room_nights) AS tentative_room_nights,
+                       SUM(tentative_room_revenue) AS tentative_room_revenue
+                FROM vw_sales_pace_daily
+                WHERE as_of_date = ? AND stay_date BETWEEN ? AND ?
+            """
+            params = [snapshot, start, end]
+            if hotel_id is not None:
+                sql += " AND hotel_id = ?"
+                params.append(hotel_id)
+            sql += " GROUP BY hotel_id"
+            return {row["hotel_id"]: dict(row) for row in con.execute(sql, params)}
+
+        current_sites = covered(as_of_date)
+        comparison_sites = covered(compare_as_of_date)
+        current_values = values(as_of_date)
+        comparison_values = values(compare_as_of_date)
+        metric_names = (
+            "room_nights", "room_revenue", "definite_room_nights",
+            "definite_room_revenue", "tentative_room_nights",
+            "tentative_room_revenue",
+        )
+        result = []
+        for current in current_sites.values():
+            hid = current["hotel_id"]
+            comparison_available = hid in comparison_sites
+            row = {
+                **current,
+                "start_date": start, "end_date": end,
+                "as_of_date": as_of_date,
+                "compare_as_of_date": compare_as_of_date,
+                "comparison_available": comparison_available,
+            }
+            for metric in metric_names:
+                current_value = (current_values.get(hid) or {}).get(metric) or 0
+                prior_value = (
+                    ((comparison_values.get(hid) or {}).get(metric) or 0)
+                    if comparison_available else None
+                )
+                row[metric] = current_value
+                row[f"previous_{metric}"] = prior_value
+                row[f"pickup_{metric}"] = (
+                    current_value - prior_value
+                    if comparison_available else None
+                )
+            result.append(row)
+        return sorted(result, key=lambda row: (row["hotel_name"], row["hotel_id"]))
+    finally:
+        con.close()
+
+
+def health():
+    """Check that the configured store and scorecard view are readable."""
+    con = storage.connect(read_only=True)
+    try:
+        row = con.execute("""
+            SELECT COUNT(*)
+            FROM sqlite_master
+            WHERE type = 'view' AND name = 'vw_scorecard'
+        """).fetchone()
+        return bool(row and row[0] == 1)
+    finally:
+        con.close()

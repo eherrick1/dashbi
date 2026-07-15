@@ -1,26 +1,42 @@
 {
   "profitsword": {
-    "base_url": "https://investments.profitsword.net",
+    "base_url": "https://wrightinvestments.profitsage.net",
     "username": "REPLACE_ME",
     "password": "REPLACE_ME",
     "endpoints": {
-      "token": "/api/token",
-      "monthly_extended": "/api/monthlyextended",
-      "daily_extended": "/api/dailyextended",
+      "token": "/PS-Handlers/token",
+      "monthly_extended": "/PS-Handlers/api/DataPortalv3/MonthlyExtended",
+      "gss": "/PS-Handlers/api/DataPortalv3/GSS",
+      "sales_pace_rooms": "/PS-Handlers/api/DataPortalv3/SalesPaceRooms",
+      "daily_extended": "/PS-Handlers/api/DataPortalv3/DailyExtended",
       "sites": "/api/sites",
       "datasets": "/api/datasets"
     },
     "token_response_field": "access_token",
     "scenarios": [
-      {"name": "actual",   "dataset_id": -3},
-      {"name": "budget",   "dataset_id": 2},
-      {"name": "forecast", "dataset_id": 1}
+      {
+        "name": "actual",
+        "dataset_id": -3
+      },
+      {
+        "name": "budget",
+        "dataset_id": 2
+      },
+      {
+        "name": "forecast",
+        "dataset_id": 1
+      }
     ],
     "default_site_group": "all",
     "scorecard_item_list_id": null,
-    "scorecard_item_tags": ["RF0001", "TOTOPRV", "TOTGOP", "TOTRMEX", "TOTRMPY"]
+    "scorecard_item_tags": [
+      "RF0001",
+      "TOTOPRV",
+      "TOTGOP",
+      "TOTRMEX",
+      "TOTRMPY"
+    ]
   },
-
   "hotel_effectiveness": {
     "base_url": "PASTE_FROM_API_VIEWER",
     "username": "REPLACE_ME",
@@ -35,7 +51,82 @@
     "max_days_per_request": 25,
     "record_element": null,
     "hotels": [
-      {"he_location_id": "104609", "site_tag": "079", "name": "WIN - Courtyard Winston-Salem"}
+      {
+        "he_location_id": "104609",
+        "site_tag": "079",
+        "name": "WIN - Courtyard Winston-Salem"
+      }
+    ]
+  },
+  "str": {
+    "weekly_password": "SET_IN_ENV",
+    "monthly_password": "SET_IN_ENV",
+    "hotels": [
+      {
+        "str_number": "6004",
+        "site_tag": "079",
+        "name": "WIN - Courtyard Winston-Salem University"
+      },
+      {
+        "str_number": "6099",
+        "site_tag": "054",
+        "name": "PPK - Four Points Memphis East"
+      },
+      {
+        "str_number": "12649",
+        "site_tag": "042",
+        "name": "zMDT - DoubleTree Memphis Downtown"
+      },
+      {
+        "str_number": "26299",
+        "site_tag": "034",
+        "name": "HH2 - Hampton Inn Hilton Head"
+      },
+      {
+        "str_number": "27939",
+        "site_tag": "028",
+        "name": "JHW - Hampton Inn Jackson Hole"
+      },
+      {
+        "str_number": "28434",
+        "site_tag": "048",
+        "name": "LKP - Grand Adirondack Lake Placid"
+      },
+      {
+        "str_number": "31338",
+        "site_tag": "057",
+        "name": "HMB - Hampton Inn Myrtle Beach Northwood"
+      },
+      {
+        "str_number": "52153",
+        "site_tag": "447",
+        "name": "MRI - Residence Inn Memphis Downtown"
+      },
+      {
+        "str_number": "53256",
+        "site_tag": "041",
+        "name": "HWJ - Homewood Suites Jackson"
+      },
+      {
+        "str_number": "57043",
+        "site_tag": "033",
+        "name": "zCVL - Courtyard Memphis Collierville"
+      },
+      {
+        "str_number": "68265",
+        "site_tag": "026",
+        "name": "FFC - Fairfield Inn & Suites Collierville"
+      },
+      {
+        "str_number": "75766",
+        "site_tag": "049",
+        "name": "FFA - Fairfield Inn & Suites Arlington"
+      },
+      {
+        "str_number": "77534",
+        "site_tag": "046",
+        "name": "SHA - SpringHill Suites Arlington"
+      }
     ]
   }
 }
