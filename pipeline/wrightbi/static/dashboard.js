@@ -4,6 +4,8 @@ const state = {
   loadVersion: 0, paceSnapshots: [], paceRows: [],
   outlookRows: [], outlookHorizon: "month", outlookStartMonth: null,
   outlookYear: null, detailRows: [], detailHotelId: null, detailMonth: null,
+  detailLineItems: [], detailFromMonth: null, detailThroughMonth: null,
+  detailWorkspaceLoadVersion: 0,
   dailyRows: [], dailyDays: 1, dailyEnd: null, dailyLoadVersion: 0, dailyError: null,
   dailyDrillRows: [], dailyDrillHotelId: null,
   dailyDrillYear: null, dailyDrillMonth: null,
@@ -18,6 +20,7 @@ const money2 = (value) => value == null ? "--" : Number(value).toLocaleString("e
 const signedNumber = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${number(value)}`;
 const signedCurrency = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${currency(value)}`;
 const signedPercent = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${percent(value)}`;
+const signedSourcePercent = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${number(value, 1)}%`;
 const signedPoints = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${number(Number(value) * 100, 1)} pts`;
 const localIsoDate = (date) => {
   const year = date.getFullYear();
@@ -556,8 +559,10 @@ function setupOutlook() {
   if (state.outlookStartMonth == null) {
     const today = new Date();
     const currentYear = today.getFullYear();
-    state.outlookYear = state.periods.some((period) => period.year === currentYear)
-      ? currentYear : Math.max(...state.periods.map((period) => period.year));
+    if (state.outlookYear == null) {
+      state.outlookYear = state.periods.some((period) => period.year === currentYear)
+        ? currentYear : Math.max(...state.periods.map((period) => period.year));
+    }
     state.outlookStartMonth = state.outlookYear === currentYear ? today.getMonth() + 1 : 1;
     el("outlookMonth").replaceChildren(...Array.from({length: 12}, (_, index) => {
       const option = document.createElement("option");
@@ -680,46 +685,109 @@ function renderOutlook() {
   el("outlookEmpty").hidden = hotelRows.length > 0;
 }
 
-async function openHotelDetail(hotelId, month) {
-  state.detailHotelId = hotelId;
-  state.detailMonth = month;
-  const hotel = state.hotels.find((candidate) => candidate.hotel_id === hotelId);
-  el("detailHotelName").textContent = hotel?.hotel_name || "Hotel detail";
-  el("detailPeriod").textContent = "Loading financial detail.";
+function setupDetailRangeControls() {
+  [el("detailFromMonth"), el("detailThroughMonth")].forEach((select) => {
+    if (select.options.length) return;
+    select.replaceChildren(...Array.from({length: 12}, (_, index) => {
+      const option = document.createElement("option");
+      option.value = index + 1; option.textContent = monthName(index + 1); return option;
+    }));
+  });
+}
+
+function updateHotelDetailUrl() {
   const url = new URL(window.location.href);
   url.searchParams.set("view", "outlook");
-  url.searchParams.set("hotel_id", String(hotelId));
-  url.searchParams.set("month", String(month));
+  url.searchParams.set("year", String(state.outlookYear));
+  url.searchParams.set("hotel_id", String(state.detailHotelId));
+  url.searchParams.set("month", String(state.detailMonth));
+  url.searchParams.set("from_month", String(state.detailFromMonth));
+  url.searchParams.set("through_month", String(state.detailThroughMonth));
   window.history.replaceState({}, "", url);
+}
+
+async function openHotelDetail(hotelId, month, fromMonth = month, throughMonth = month) {
+  state.detailHotelId = hotelId;
+  state.detailMonth = month;
+  state.detailFromMonth = fromMonth;
+  state.detailThroughMonth = throughMonth;
+  setupDetailRangeControls();
+  el("detailFromMonth").value = String(fromMonth);
+  el("detailThroughMonth").value = String(throughMonth);
+  const hotel = state.hotels.find((candidate) => candidate.hotel_id === hotelId);
+  el("detailHotelName").textContent = hotel?.hotel_name || "Hotel workspace";
+  el("detailPeriod").textContent = "Loading financial detail.";
+  el("detailRangeStatus").textContent = "Loading account detail.";
+  updateHotelDetailUrl();
   if (!el("hotelDetailDialog").open) el("hotelDetailDialog").showModal();
+  await loadHotelWorkspace();
+}
+
+async function loadHotelWorkspace() {
+  const version = ++state.detailWorkspaceLoadVersion;
+  el("detailRangeStatus").textContent = "Loading account detail.";
   try {
     const response = await api(
-      `/api/v1/outlook?year=${state.outlookYear}&start_month=1&end_month=12&hotel_id=${hotelId}`
+      `/api/v1/hotel-workspace?hotel_id=${state.detailHotelId}&year=${state.outlookYear}` +
+      `&start_month=${state.detailFromMonth}&end_month=${state.detailThroughMonth}`
     );
-    state.detailRows = response.data;
+    if (version !== state.detailWorkspaceLoadVersion) return;
+    state.detailRows = response.data.months;
+    state.detailLineItems = response.data.line_items;
     renderHotelDetail();
+    renderDetailLineItems();
+    const complete = state.detailLineItems.filter((row) =>
+      row.current_amount != null && row.budget_amount != null
+    ).length;
+    const basis = response.data.range.data_basis === "mixed"
+      ? "Mixed actual and forecast basis"
+      : response.data.range.data_basis === "actual" ? "Certified actual basis" : "Primary forecast basis";
+    el("detailRangeStatus").textContent =
+      `${monthName(state.detailFromMonth)} through ${monthName(state.detailThroughMonth)} ${state.outlookYear} | ` +
+      `${basis} | ${number(complete)} of ${number(state.detailLineItems.length)} accounts complete`;
   } catch (error) {
+    if (version !== state.detailWorkspaceLoadVersion) return;
     el("detailPeriod").textContent = error.message;
+    el("detailRangeStatus").textContent = error.message;
+    state.detailLineItems = [];
+    renderDetailLineItems();
   }
+}
+
+function selectHotelDetailMonth(month) {
+  state.detailMonth = month;
+  state.detailFromMonth = month;
+  state.detailThroughMonth = month;
+  el("detailFromMonth").value = String(month);
+  el("detailThroughMonth").value = String(month);
+  updateHotelDetailUrl();
+  loadHotelWorkspace();
 }
 
 function renderHotelDetail() {
   const row = state.detailRows.find((candidate) => candidate.month === state.detailMonth);
   if (!row) { el("detailPeriod").textContent = "No data is available for this month."; return; }
   const basis = row.data_basis === "actual" ? "Actual" : "Forecast";
-  const url = new URL(window.location.href);
-  url.searchParams.set("month", String(row.month));
-  window.history.replaceState({}, "", url);
-  el("detailPeriod").textContent = `${monthName(row.month)} ${row.year} · ${basis}`;
+  el("detailPeriod").textContent = `${monthName(row.month)} ${row.year} | ${basis}`;
   el("detailRevenue").textContent = currency(row.current_revenue);
-  el("detailRevenueBudget").textContent = `Budget ${currency(row.budget_revenue)} · ${signedCurrency(row.revenue_variance)}`;
+  el("detailRevenueBudget").textContent = `Budget ${currency(row.budget_revenue)} | ${signedCurrency(row.revenue_variance)}`;
   el("detailGop").textContent = currency(row.current_gop);
-  el("detailGopBudget").textContent = `Budget ${currency(row.budget_gop)} · ${signedCurrency(row.gop_variance)}`;
+  el("detailGopBudget").textContent = `Budget ${currency(row.budget_gop)} | ${signedCurrency(row.gop_variance)}`;
   el("detailMargin").textContent = percent(row.current_gop_margin);
-  const marginVariance = Number(row.current_gop_margin) - Number(row.budget_gop_margin);
-  el("detailMarginBudget").textContent = `Budget ${percent(row.budget_gop_margin)} · ${marginVariance > 0 ? "+" : ""}${number(marginVariance * 100, 1)} pts`;
+  const marginVariance = row.current_gop_margin == null || row.budget_gop_margin == null
+    ? null : Number(row.current_gop_margin) - Number(row.budget_gop_margin);
+  el("detailMarginBudget").textContent = marginVariance == null
+    ? `Budget ${percent(row.budget_gop_margin)} | Variance --`
+    : `Budget ${percent(row.budget_gop_margin)} | ${marginVariance > 0 ? "+" : ""}${number(marginVariance * 100, 1)} pts`;
   el("detailRooms").textContent = number(row.current_occupied_rooms);
-  el("detailCpor").textContent = `Rooms CPOR ${money2(row.current_rooms_cpor)} · Budget ${money2(row.budget_rooms_cpor)}`;
+  el("detailCpor").textContent = `Rooms CPOR ${money2(row.current_rooms_cpor)} | Budget ${money2(row.budget_rooms_cpor)}`;
+
+  el("detailRevparIndex").textContent = row.revpar_index == null ? "Not loaded" : number(row.revpar_index, 1);
+  el("detailRevparChange").textContent = `Index change ${signedSourcePercent(row.revpar_index_change)}`;
+  el("detailIntent").textContent = row.intent_to_recommend_score == null ? "Not loaded" : number(row.intent_to_recommend_score, 1);
+  el("detailIntentBenchmark").textContent = `Benchmark ${number(row.intent_to_recommend_benchmark, 1)}`;
+  el("detailStay").textContent = row.stay_score == null ? "Not loaded" : number(row.stay_score, 1);
+  el("detailStayBenchmark").textContent = `Benchmark ${number(row.stay_score_benchmark, 1)}`;
 
   if (row.data_basis === "actual") el("detailFreshness").textContent = "Accounting-certified actual";
   else if (row.forecast_freshness_status === "confirmation_needed") el("detailFreshness").textContent = "Forecast confirmation needed: no change detected for at least 14 days";
@@ -732,7 +800,7 @@ function renderHotelDetail() {
     button.type = "button"; button.textContent = monthName(candidate.month);
     button.setAttribute("aria-pressed", String(candidate.month === state.detailMonth));
     button.className = candidate.data_basis === "actual" ? "actual" : "forecast";
-    button.addEventListener("click", () => { state.detailMonth = candidate.month; renderHotelDetail(); });
+    button.addEventListener("click", () => selectHotelDetailMonth(candidate.month));
     return button;
   }));
 
@@ -748,9 +816,35 @@ function renderHotelDetail() {
       if ((index === 4 || index === 7) && String(value).startsWith("+")) td.className = "positive";
       tr.append(td);
     });
-    tr.addEventListener("click", () => { state.detailMonth = candidate.month; renderHotelDetail(); });
+    tr.addEventListener("click", () => selectHotelDetailMonth(candidate.month));
     return tr;
   }));
+}
+
+function renderDetailLineItems() {
+  const term = el("detailLineSearch").value.trim().toLowerCase();
+  let rows = state.detailLineItems.filter((row) => {
+    const haystack = `${row.description || ""} ${row.account_number || ""} ${row.item_tag || ""}`.toLowerCase();
+    return !term || haystack.includes(term);
+  });
+  if (el("detailLineMode").value === "largest") rows = rows.slice(0, 15);
+  el("detailLineBody").replaceChildren(...rows.map((row) => {
+    const tr = document.createElement("tr");
+    const label = document.createElement("td");
+    const stack = document.createElement("span"); stack.className = "detail-line-label";
+    const name = document.createElement("strong"); name.textContent = row.description || row.item_tag;
+    const identity = document.createElement("small");
+    identity.textContent = `Account ${row.account_number || "--"} | ${row.item_tag}`;
+    stack.append(name, identity); label.append(stack); tr.append(label);
+    [
+      currency(row.current_amount), currency(row.budget_amount), signedCurrency(row.variance_to_budget),
+      currency(row.prior_year_amount), signedCurrency(row.variance_to_prior_year),
+    ].forEach((value) => {
+      const td = document.createElement("td"); td.textContent = value; tr.append(td);
+    });
+    return tr;
+  }));
+  el("detailLineEmpty").hidden = rows.length > 0;
 }
 
 function render() { renderBasis(); renderSummary(); renderTrend(); renderTable(); }
@@ -836,11 +930,27 @@ document.querySelectorAll(".outlook-horizons button").forEach((button) => button
   });
   loadOutlook();
 }));
+el("detailRangeLoad").addEventListener("click", () => {
+  const fromMonth = Number(el("detailFromMonth").value);
+  const throughMonth = Number(el("detailThroughMonth").value);
+  if (throughMonth < fromMonth) {
+    el("detailRangeStatus").textContent = "Through month must be on or after From month.";
+    return;
+  }
+  state.detailFromMonth = fromMonth;
+  state.detailThroughMonth = throughMonth;
+  updateHotelDetailUrl();
+  loadHotelWorkspace();
+});
+el("detailLineSearch").addEventListener("input", renderDetailLineItems);
+el("detailLineMode").addEventListener("change", renderDetailLineItems);
 el("closeHotelDetail").addEventListener("click", () => {
   el("hotelDetailDialog").close();
   const url = new URL(window.location.href);
   url.searchParams.delete("hotel_id");
   url.searchParams.delete("month");
+  url.searchParams.delete("from_month");
+  url.searchParams.delete("through_month");
   window.history.replaceState({}, "", url);
 });
 el("closeDailyDrill").addEventListener("click", () => {
@@ -876,6 +986,12 @@ Promise.all([api("/api/v1/periods"), api("/api/v1/hotels")]).then(([periods, hot
   const requestedView = params.get("view");
   const allowedViews = ["daily", "scorecard", "outlook", "cpor", "labor", "data", "pace"];
   const initialView = allowedViews.includes(requestedView) ? requestedView : "daily";
+  if (initialView === "outlook") {
+    const requestedYear = Number(params.get("year"));
+    if (Number.isInteger(requestedYear) && state.periods.some((period) => period.year === requestedYear)) {
+      state.outlookYear = requestedYear;
+    }
+  }
   if (initialView === "daily") {
     const days = Number(params.get("days"));
     if ([1, 3, 7].includes(days)) state.dailyDays = days;
@@ -887,8 +1003,16 @@ Promise.all([api("/api/v1/periods"), api("/api/v1/hotels")]).then(([periods, hot
   if (initialView === "outlook") {
     const hotelId = Number(params.get("hotel_id"));
     const month = Number(params.get("month"));
+    const fromMonth = Number(params.get("from_month"));
+    const throughMonth = Number(params.get("through_month"));
     if (Number.isInteger(hotelId) && hotelId > 0) {
-      openHotelDetail(hotelId, Number.isInteger(month) && month >= 1 && month <= 12 ? month : state.outlookStartMonth);
+      const selectedMonth = Number.isInteger(month) && month >= 1 && month <= 12
+        ? month : state.outlookStartMonth;
+      const selectedFrom = Number.isInteger(fromMonth) && fromMonth >= 1 && fromMonth <= 12
+        ? fromMonth : selectedMonth;
+      const selectedThrough = Number.isInteger(throughMonth) && throughMonth >= selectedFrom && throughMonth <= 12
+        ? throughMonth : selectedFrom;
+      openHotelDetail(hotelId, selectedMonth, selectedFrom, selectedThrough);
     }
   }
   if (initialView === "daily") {

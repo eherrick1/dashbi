@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS fact_financial (
 CREATE INDEX IF NOT EXISTS ix_fin_tag    ON fact_financial(item_tag);
 CREATE INDEX IF NOT EXISTS ix_fin_period ON fact_financial(year, month);
 CREATE INDEX IF NOT EXISTS ix_fin_hotel  ON fact_financial(hotel_id);
+CREATE INDEX IF NOT EXISTS ix_fin_hotel_period_tag
+    ON fact_financial(hotel_id, year, month, item_tag, scenario);
 
 -- ProfitSword GSS. Grain: site + period + guest metric description.
 CREATE TABLE IF NOT EXISTS fact_guest_score (

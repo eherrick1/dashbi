@@ -7,12 +7,20 @@ noted in each and in `BACKLOG.md`.
 
 ## Current checkpoint: fixed work order, July 15, 2026
 
-### Live coordination checkpoint: DAILY-PULSE complete, HOTEL-WORKSPACE next
+### Live coordination checkpoint: HOTEL-WORKSPACE complete, CPOR-EXPLORER next
 
 FIX-PACK is complete in local commit `d61d2dd`. DAILY-PULSE backend is complete and
 committed locally as `dbc0fa5`. DAILY-PULSE frontend is complete. No Daily Pulse
-shared-file lock remains. HOTEL-WORKSPACE is next and must be claimed in BACKLOG
-before edits begin.
+shared-file lock remains. Its frontend commit is `4a6b122`. HOTEL-WORKSPACE is also
+complete; no shared-file lock remains. CPOR-EXPLORER is next.
+
+HOTEL-WORKSPACE is complete and its shared-file lock is released. The contract,
+composite fact index, STR/GSS context, completeness-safe P&L ranges, and shared dialog
+are in place. The optimized Outlook rows reconciled across all 132 live 2026
+hotel-months with zero mismatches; one-hotel workspace reads take about 0.07 seconds.
+Live Chrome covered search, range and month switching, invalid ranges, URL state,
+responsive layout, and console output. JavaScript syntax, Python compilation, and all
+50 tests pass. CPOR-EXPLORER UI is next and must be claimed before edits begin.
 
 The live contract is confirmed. Use
 `/PS-Handlers/api/DataPortalv3/DailyExtended` with ISO `BD` and `ED`, `dataSetID`, and
@@ -62,12 +70,12 @@ State as of July 15, 2026:
 - Hotel Effectiveness API access carries an added fee that the owner declined. Do not
   scrape the MFA login. Check ProfitSword RevSync or Labor Sync first, then scheduled
   HE report exports. Ticket 844973 matters only if paid API access is reconsidered.
-- 48 tests pass: `python -m pytest -q` from pipeline/.
+- 50 tests pass: `python -m pytest -q` from pipeline/.
 - STR passwords live in pipeline/.env; never commit .env, config.json, the
   database, star files, or transcripts (already gitignored).
 
-FIX-PACK and both DAILY-PULSE layers are complete. Work the remaining BACKLOG order
-exactly: HOTEL-WORKSPACE, then CPOR-EXPLORER UI, then
+FIX-PACK, both DAILY-PULSE layers, and HOTEL-WORKSPACE are complete. Work the remaining
+BACKLOG order exactly: CPOR-EXPLORER UI, then
 STR-WEEKLY-TAB (only if its blocker cleared), then SCHEDULER, then HOSTING.
 Read docs/DASHBOARD_WORKSHOP.md "Owner direction 2026-07-15" before any UI
 work; it defines the cadence-based structure (daily pulse, weekly market,

@@ -7,13 +7,13 @@ from wrightbi import query, storage
 
 
 def financial_row(year, scenario, tag, amt=None, stat=None, site_tag="079", month=6,
-                  description=None):
+                  description=None, account_number=""):
     return {
         "site_tag": site_tag,
         "site_name": f"Test Hotel {site_tag}",
         "item_tag": tag,
         "description": description or tag,
-        "account_number": "",
+        "account_number": account_number,
         "stat_account": "",
         "year": year,
         "month": month,
@@ -269,6 +269,71 @@ class ScorecardQueryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "double count"):
             query.cpor(2025, 6, 6, ["TOTRMEX", "I00052"])
 
+    def test_hotel_workspace_uses_mixed_basis_and_requires_complete_ranges(self):
+        rows = []
+        for month, actual, forecast, budget, prior in (
+            (6, 100, 120, 90, 80),
+            (7, 150, 200, 180, 170),
+        ):
+            for scenario, amount in (
+                ("actual", actual), ("forecast", forecast), ("budget", budget),
+            ):
+                rows.append(financial_row(
+                    2025, scenario, "I00052", amt=amount, month=month,
+                    description="Cleaning Supplies", account_number="600100",
+                ))
+            rows.append(financial_row(
+                2024, "actual", "I00052", amt=prior, month=month,
+                description="Cleaning Supplies", account_number="600100",
+            ))
+        rows.extend([
+            financial_row(
+                2025, "actual", "I00999", amt=25, month=6,
+                description="Partial Account", account_number="699999",
+            ),
+            financial_row(
+                2025, "budget", "I00999", amt=20, month=6,
+                description="Partial Account", account_number="699999",
+            ),
+        ])
+        for scenario, values in (
+            ("actual", (1300, 325, 520, 210, 104)),
+            ("forecast", (1400, 350, 530, 215, 106)),
+            ("budget", (1250, 300, 500, 200, 100)),
+        ):
+            for tag, amount in zip(
+                ("TOTOPRV", "TOTGOP", "TOTRMEX", "TOTRMPY", "RF0001"),
+                values,
+            ):
+                rows.append(financial_row(
+                    2025, scenario, tag, month=7,
+                    stat=amount if tag == "RF0001" else None,
+                    amt=None if tag == "RF0001" else amount,
+                ))
+        storage.upsert_financial(rows)
+        storage.set_period_status(2025, 7, "open", "forecast month")
+        hotel_id = query.scorecard(2025, 6)[0]["hotel_id"]
+
+        result = query.hotel_workspace(hotel_id, 2025, 6, 7)
+
+        self.assertEqual("mixed", result["range"]["data_basis"])
+        self.assertEqual(2, result["range"]["selected_month_count"])
+        self.assertEqual([6, 7], [row["month"] for row in result["months"]])
+        cleaning = next(
+            row for row in result["line_items"] if row["item_tag"] == "I00052"
+        )
+        self.assertEqual(300, cleaning["current_amount"])
+        self.assertEqual(270, cleaning["budget_amount"])
+        self.assertEqual(250, cleaning["prior_year_amount"])
+        self.assertEqual(30, cleaning["variance_to_budget"])
+        self.assertEqual(50, cleaning["variance_to_prior_year"])
+        partial = next(
+            row for row in result["line_items"] if row["item_tag"] == "I00999"
+        )
+        self.assertIsNone(partial["current_amount"])
+        self.assertIsNone(partial["budget_amount"])
+        self.assertIsNone(partial["variance_to_budget"])
+
     def test_negative_revenue_uses_flex_efficiency(self):
         rows = [
             financial_row(2025, "actual", "TOTOPRV", amt=800, site_tag="080"),
@@ -320,6 +385,11 @@ class ScorecardQueryTest(unittest.TestCase):
         self.assertEqual(1, row["score_intent_to_recommend"])
         self.assertEqual(1, row["score_stay"])
         self.assertEqual(9, row["overall_score"])
+        outlook = query.outlook(2025, 6, 6)[0]
+        self.assertEqual(75, outlook["intent_to_recommend_score"])
+        self.assertEqual(70, outlook["intent_to_recommend_benchmark"])
+        self.assertEqual(85, outlook["stay_score"])
+        self.assertEqual(80, outlook["stay_score_benchmark"])
 
 
 if __name__ == "__main__":

@@ -382,28 +382,101 @@ def cpor(year, start_month, end_month, item_tags, hotel_id=None):
 def outlook(year, start_month, end_month, hotel_id=None, as_of=None):
     """Return active hotel-month financial outlook rows and freshness signals."""
     as_of_date = as_of or datetime.date.today()
-    sql = """
-        SELECT s.hotel_id, s.hotel_name, s.site_tag, s.year, s.month,
-               s.period_status, s.data_basis,
-               s.current_revenue, s.budget_revenue, s.revenue_variance,
-               s.current_gop, s.budget_gop, s.gop_variance,
-               s.current_gop_margin, s.budget_gop_margin,
-               s.current_occupied_rooms, s.budget_occupied_rooms,
-               s.current_rooms_expense, s.budget_rooms_expense,
-               s.current_rooms_cpor, s.budget_rooms_cpor,
-               f.last_seen_at AS forecast_last_seen_at,
-               f.last_changed_at AS forecast_last_changed_at
-        FROM vw_scorecard AS s
-        JOIN dim_hotel AS h ON h.hotel_id = s.hotel_id
-        LEFT JOIN forecast_freshness AS f
-          ON f.site_tag = s.site_tag AND f.year = s.year AND f.month = s.month
-        WHERE h.is_active = 1 AND s.year = ? AND s.month BETWEEN ? AND ?
-    """
+    hotel_clause = ""
     params = [year, start_month, end_month]
     if hotel_id is not None:
-        sql += " AND s.hotel_id = ?"
+        hotel_clause = " AND f.hotel_id = ?"
         params.append(hotel_id)
-    sql += " ORDER BY s.hotel_name, s.hotel_id, s.month"
+    params.extend([year, start_month, end_month])
+    sql = f"""
+        WITH core AS (
+            SELECT f.hotel_id, h.name AS hotel_name,
+                   h.profitsword_site_tag AS site_tag,
+                   f.year, f.month,
+                   SUM(CASE WHEN LOWER(f.scenario) = 'actual'
+                       AND UPPER(f.item_tag) = 'TOTOPRV' THEN f.amt END
+                   ) AS actual_revenue,
+                   SUM(CASE WHEN LOWER(f.scenario) = 'budget'
+                       AND UPPER(f.item_tag) = 'TOTOPRV' THEN f.amt END
+                   ) AS budget_revenue,
+                   SUM(CASE WHEN LOWER(f.scenario) = 'forecast'
+                       AND UPPER(f.item_tag) = 'TOTOPRV' THEN f.amt END
+                   ) AS forecast_revenue,
+                   SUM(CASE WHEN LOWER(f.scenario) = 'actual'
+                       AND UPPER(f.item_tag) = 'TOTGOP' THEN f.amt END
+                   ) AS actual_gop,
+                   SUM(CASE WHEN LOWER(f.scenario) = 'budget'
+                       AND UPPER(f.item_tag) = 'TOTGOP' THEN f.amt END
+                   ) AS budget_gop,
+                   SUM(CASE WHEN LOWER(f.scenario) = 'forecast'
+                       AND UPPER(f.item_tag) = 'TOTGOP' THEN f.amt END
+                   ) AS forecast_gop,
+                   SUM(CASE WHEN LOWER(f.scenario) = 'actual'
+                       AND UPPER(f.item_tag) = 'TOTRMEX' THEN f.amt END
+                   ) AS actual_rooms_expense,
+                   SUM(CASE WHEN LOWER(f.scenario) = 'budget'
+                       AND UPPER(f.item_tag) = 'TOTRMEX' THEN f.amt END
+                   ) AS budget_rooms_expense,
+                   SUM(CASE WHEN LOWER(f.scenario) = 'forecast'
+                       AND UPPER(f.item_tag) = 'TOTRMEX' THEN f.amt END
+                   ) AS forecast_rooms_expense,
+                   SUM(CASE WHEN LOWER(f.scenario) = 'actual'
+                       AND UPPER(f.item_tag) = 'RF0001' THEN f.stat END
+                   ) AS actual_occupied_rooms,
+                   SUM(CASE WHEN LOWER(f.scenario) = 'budget'
+                       AND UPPER(f.item_tag) = 'RF0001' THEN f.stat END
+                   ) AS budget_occupied_rooms,
+                   SUM(CASE WHEN LOWER(f.scenario) = 'forecast'
+                       AND UPPER(f.item_tag) = 'RF0001' THEN f.stat END
+                   ) AS forecast_occupied_rooms
+            FROM fact_financial AS f
+            JOIN dim_hotel AS h ON h.hotel_id = f.hotel_id
+            WHERE h.is_active = 1 AND f.year = ?
+              AND f.month BETWEEN ? AND ?{hotel_clause}
+              AND UPPER(f.item_tag) IN (
+                  'RF0001', 'TOTOPRV', 'TOTGOP', 'TOTRMEX'
+              )
+            GROUP BY f.hotel_id, h.name, h.profitsword_site_tag,
+                     f.year, f.month
+        ),
+        guest AS (
+            SELECT hotel_id, year, month,
+                   AVG(CASE WHEN description =
+                       'Primary Metric - Intent to Recommend (Property)'
+                       THEN score END) AS intent_to_recommend_score,
+                   AVG(CASE WHEN description =
+                       'Primary Metric - Intent to Recommend (Property)'
+                       THEN benchmark_score END) AS intent_to_recommend_benchmark,
+                   AVG(CASE WHEN description = 'Stay Score'
+                       THEN score END) AS stay_score,
+                   AVG(CASE WHEN description = 'Stay Score'
+                       THEN benchmark_score END) AS stay_score_benchmark
+            FROM fact_guest_score
+            WHERE year = ? AND month BETWEEN ? AND ?
+            GROUP BY hotel_id, year, month
+        )
+        SELECT c.*, COALESCE(s.status, 'open') AS period_status,
+               CASE WHEN s.status = 'certified_actual'
+                    THEN 'actual' ELSE 'forecast' END AS data_basis,
+               mk.revpar_index,
+               mk.revpar_index_change_pct AS revpar_index_change,
+               g.intent_to_recommend_score,
+               g.intent_to_recommend_benchmark,
+               g.stay_score, g.stay_score_benchmark,
+               fr.last_seen_at AS forecast_last_seen_at,
+               fr.last_changed_at AS forecast_last_changed_at
+        FROM core AS c
+        LEFT JOIN reporting_period_status AS s
+          ON s.year = c.year AND s.month = c.month
+        LEFT JOIN guest AS g
+          ON g.hotel_id = c.hotel_id AND g.year = c.year AND g.month = c.month
+        LEFT JOIN fact_market AS mk
+          ON mk.hotel_id = c.hotel_id AND mk.grain = 'month'
+         AND mk.year = c.year AND mk.month = c.month
+        LEFT JOIN forecast_freshness AS fr
+          ON fr.site_tag = c.site_tag AND fr.year = c.year AND fr.month = c.month
+        ORDER BY c.hotel_name, c.hotel_id, c.month
+    """
 
     con = storage.connect(read_only=True)
     con.row_factory = sqlite3.Row
@@ -411,6 +484,25 @@ def outlook(year, start_month, end_month, hotel_id=None, as_of=None):
         rows = []
         for source in con.execute(sql, params).fetchall():
             row = dict(source)
+            basis = row["data_basis"]
+            row["current_revenue"] = row[f"{basis}_revenue"]
+            row["current_gop"] = row[f"{basis}_gop"]
+            row["current_rooms_expense"] = row[f"{basis}_rooms_expense"]
+            row["current_occupied_rooms"] = row[f"{basis}_occupied_rooms"]
+            row["revenue_variance"] = _difference(
+                row["current_revenue"], row["budget_revenue"]
+            )
+            row["gop_variance"] = _difference(
+                row["current_gop"], row["budget_gop"]
+            )
+            for name, numerator, denominator in (
+                ("current_gop_margin", row["current_gop"], row["current_revenue"]),
+                ("budget_gop_margin", row["budget_gop"], row["budget_revenue"]),
+                ("current_rooms_cpor", row["current_rooms_expense"], row["current_occupied_rooms"]),
+                ("budget_rooms_cpor", row["budget_rooms_expense"], row["budget_occupied_rooms"]),
+            ):
+                value = _ratio(numerator, denominator)
+                row[name] = 0 if value is None else value
             budget_revenue = row["budget_revenue"]
             budget_gop = row["budget_gop"]
             row["revenue_variance_percent"] = (
@@ -443,10 +535,134 @@ def outlook(year, start_month, end_month, hotel_id=None, as_of=None):
                 row["forecast_freshness_status"] = "confirmation_needed"
             else:
                 row["forecast_freshness_status"] = "current"
+            for scenario in ("actual", "forecast"):
+                for metric in (
+                    "revenue", "gop", "rooms_expense", "occupied_rooms",
+                ):
+                    row.pop(f"{scenario}_{metric}", None)
             rows.append(row)
         return rows
     finally:
         con.close()
+
+
+def hotel_workspace(hotel_id, year, start_month, end_month, as_of=None):
+    """Return full-year hotel context plus complete-range GL account variances."""
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        hotel = con.execute("""
+            SELECT hotel_id, name AS hotel_name,
+                   profitsword_site_tag AS site_tag, brand, region
+            FROM dim_hotel
+            WHERE hotel_id = ? AND is_active = 1
+        """, (hotel_id,)).fetchone()
+        if hotel is None:
+            raise ValueError("Unknown active hotel_id")
+
+        selected_periods = con.execute("""
+            SELECT year, month, data_basis
+            FROM vw_reporting_periods
+            WHERE year = ? AND month BETWEEN ? AND ?
+            ORDER BY month
+        """, (year, start_month, end_month)).fetchall()
+        selected_month_count = len(selected_periods)
+        bases = {row["data_basis"] for row in selected_periods}
+        data_basis = next(iter(bases)) if len(bases) == 1 else "mixed"
+
+        line_items = []
+        if selected_month_count:
+            rows = con.execute("""
+                WITH selected AS (
+                    SELECT year, month, data_basis
+                    FROM vw_reporting_periods
+                    WHERE year = ? AND month BETWEEN ? AND ?
+                ),
+                selected_values AS (
+                    SELECT f.item_tag,
+                           MIN(f.description) AS description,
+                           MIN(f.account_number) AS account_number,
+                           COUNT(DISTINCT CASE
+                               WHEN (p.data_basis = 'actual' AND f.scenario = 'actual')
+                                 OR (p.data_basis = 'forecast' AND f.scenario = 'forecast')
+                               THEN f.month END) AS current_month_count,
+                           SUM(CASE
+                               WHEN (p.data_basis = 'actual' AND f.scenario = 'actual')
+                                 OR (p.data_basis = 'forecast' AND f.scenario = 'forecast')
+                               THEN f.amt END) AS current_amount,
+                           COUNT(DISTINCT CASE
+                               WHEN f.scenario = 'budget' THEN f.month END
+                           ) AS budget_month_count,
+                           SUM(CASE WHEN f.scenario = 'budget' THEN f.amt END
+                           ) AS budget_amount
+                    FROM selected AS p
+                    JOIN fact_financial AS f
+                      ON f.year = p.year AND f.month = p.month
+                    WHERE f.hotel_id = ? AND f.amt IS NOT NULL
+                      AND TRIM(COALESCE(f.account_number, '')) <> ''
+                    GROUP BY f.item_tag
+                ),
+                prior_values AS (
+                    SELECT f.item_tag,
+                           COUNT(DISTINCT f.month) AS prior_year_month_count,
+                           SUM(f.amt) AS prior_year_amount
+                    FROM fact_financial AS f
+                    WHERE f.hotel_id = ? AND f.year = ?
+                      AND f.month BETWEEN ? AND ?
+                      AND f.scenario = 'actual' AND f.amt IS NOT NULL
+                      AND TRIM(COALESCE(f.account_number, '')) <> ''
+                    GROUP BY f.item_tag
+                )
+                SELECT v.*, p.prior_year_month_count, p.prior_year_amount
+                FROM selected_values AS v
+                LEFT JOIN prior_values AS p ON p.item_tag = v.item_tag
+            """, (
+                year, start_month, end_month, hotel_id,
+                hotel_id, year - 1, start_month, end_month,
+            )).fetchall()
+            for source in rows:
+                row = dict(source)
+                current = (
+                    row["current_amount"]
+                    if row["current_month_count"] == selected_month_count else None
+                )
+                budget = (
+                    row["budget_amount"]
+                    if row["budget_month_count"] == selected_month_count else None
+                )
+                prior = (
+                    row["prior_year_amount"]
+                    if row["prior_year_month_count"] == selected_month_count else None
+                )
+                row["selected_month_count"] = selected_month_count
+                row["current_amount"] = current
+                row["budget_amount"] = budget
+                row["prior_year_amount"] = prior
+                row["variance_to_budget"] = _difference(current, budget)
+                row["variance_to_prior_year"] = _difference(current, prior)
+                line_items.append(row)
+
+        line_items.sort(key=lambda row: (
+            0 if row["variance_to_budget"] is not None else 1,
+            -abs(row["variance_to_budget"] or 0),
+            (row["description"] or "").casefold(),
+            row["item_tag"],
+        ))
+        result = {
+            "hotel": dict(hotel),
+            "range": {
+                "year": year, "start_month": start_month,
+                "end_month": end_month,
+                "selected_month_count": selected_month_count,
+                "data_basis": data_basis,
+            },
+            "line_items": line_items,
+        }
+    finally:
+        con.close()
+
+    result["months"] = outlook(year, 1, 12, hotel_id, as_of)
+    return result
 
 
 def periods():

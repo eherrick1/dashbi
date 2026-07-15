@@ -206,7 +206,7 @@
   <dialog id="hotelDetailDialog" class="hotel-detail-dialog">
     <div class="hotel-detail-shell">
       <header class="hotel-detail-header">
-        <div><p class="eyebrow">Hotel detail</p><h2 id="detailHotelName">Property</h2><p id="detailPeriod">Period</p></div>
+        <div><p class="eyebrow">Monthly hotel workspace</p><h2 id="detailHotelName">Property</h2><p id="detailPeriod">Period</p></div>
         <button class="quiet-button" id="closeHotelDetail" type="button">Close</button>
       </header>
       <div class="detail-months" id="detailMonths" aria-label="Select hotel detail month"></div>
@@ -216,6 +216,35 @@
         <article><span>GOP</span><strong id="detailGop">--</strong><small id="detailGopBudget">--</small></article>
         <article><span>GOP margin</span><strong id="detailMargin">--</strong><small id="detailMarginBudget">--</small></article>
         <article><span>Occupied rooms</span><strong id="detailRooms">--</strong><small id="detailCpor">--</small></article>
+      </section>
+      <section class="detail-context" aria-label="Selected month operating context">
+        <article><span>STR RevPAR index</span><strong id="detailRevparIndex">--</strong><small id="detailRevparChange">Index change --</small></article>
+        <article><span>Intent to recommend</span><strong id="detailIntent">--</strong><small id="detailIntentBenchmark">Benchmark --</small></article>
+        <article><span>Stay score</span><strong id="detailStay">--</strong><small id="detailStayBenchmark">Benchmark --</small></article>
+        <article class="detail-note-seam"><span>Operating notes</span><strong>Stage two</strong><small>Reviewed notes will appear here; raw transcripts are not shown.</small></article>
+      </section>
+      <section class="detail-lines" aria-labelledby="detailLinesTitle">
+        <div class="detail-lines-heading">
+          <div><p class="eyebrow">Account investigation</p><h3 id="detailLinesTitle">P&amp;L account variances</h3></div>
+          <div class="detail-range-controls" aria-label="P and L account period range">
+            <label>From<select id="detailFromMonth"></select></label>
+            <label>Through<select id="detailThroughMonth"></select></label>
+            <button class="primary-button" id="detailRangeLoad" type="button">Update range</button>
+          </div>
+        </div>
+        <div class="detail-range-status" id="detailRangeStatus" role="status" aria-live="polite">Loading account detail.</div>
+        <div class="detail-line-filters">
+          <label>Find an account<input id="detailLineSearch" type="search" placeholder="Description, account, or item tag"></label>
+          <label>Rows<select id="detailLineMode"><option value="largest">Largest 15 variances</option><option value="all">All account lines</option></select></label>
+        </div>
+        <div class="table-scroll">
+          <table class="detail-line-table">
+            <thead><tr><th>Account</th><th>Current</th><th>Budget</th><th>Variance</th><th>Prior year</th><th>Variance</th></tr></thead>
+            <tbody id="detailLineBody"></tbody>
+          </table>
+        </div>
+        <div class="empty-state" id="detailLineEmpty" hidden>No complete account lines match this selection.</div>
+        <p class="detail-line-note">Rows are independent ProfitSword accounts identified by item tag. This table does not sum displayed rows.</p>
       </section>
       <section class="detail-year">
         <div class="panel-heading"><div><p class="eyebrow">Month by month</p><h3>Actual and forecast dollars</h3></div></div>

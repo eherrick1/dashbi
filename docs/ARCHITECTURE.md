@@ -63,6 +63,8 @@ is what lets sources, storage, and presentation be worked on independently.
 
 Schema lives in `pipeline/wrightbi/storage.py` (`SCHEMA` string). To move to Postgres
 later, reimplement `connect()` and the few SQLite-specific clauses; the shape holds.
+`fact_financial` also has a composite hotel, period, item, and scenario index for
+hotel-workspace range reads; it does not change the fact grain.
 
 ## Source: ProfitSword (financials)
 
@@ -224,7 +226,15 @@ can leave it unset. Gunicorn serves the same app on Cloud Run.
 values, budget, dollar and percentage variances, margin, rooms, CPOR, and forecast
 freshness. Its policy metadata records Thursday refreshes, a three-month required
 window, a 14-day confirmation threshold, and `last_change_detected` timestamp
-semantics.
+semantics. The optimized query reads only the four required ProfitSword item tags and
+joins monthly STR and guest context directly, avoiding the prior-year scorecard join.
+
+`GET /api/v1/hotel-workspace` accepts one active hotel, year, and contiguous From and
+Through months. It returns full-year monthly context plus GL-account current, budget,
+prior-year, and variance values for the selected range. Current follows each month's
+certified-actual or open-forecast basis. If an account is missing any selected month,
+its aggregate is `NULL` rather than a misleading partial sum. Account identity is
+always `item_tag`; account number and description are labels.
 
 Flexible CPOR uses two read endpoints. `GET /api/v1/cpor/items` returns distinct,
 amount-bearing ProfitSword items for active hotels, keyed by `item_tag` rather than
@@ -272,7 +282,10 @@ Hotel Outlook is a production tab backed by `/api/v1/outlook`. It defaults to th
 current month, lists the 11 explicitly active hotels, and keeps percentage cells
 compact for scanning. One month, Next 3, Rest of year, and Full year are available.
 Selecting a cell opens that hotel and month with revenue, GOP, budget and dollar
-variances, margin, occupied rooms, CPOR, and a full-year numeric table.
+variances, margin, occupied rooms, CPOR, and a full-year numeric table. The shared
+hotel workspace also shows loaded STR and guest context plus searchable P&L account
+variances over a bookmarkable contiguous range. Future reviewed operating notes have
+an explicit stage-two seam; the UI never displays raw transcript content.
 
 Outlook cell color is based on the signs of the revenue and GOP dollar variances,
 not percentage division. Both values at or above budget are favorable, one below

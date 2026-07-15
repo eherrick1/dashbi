@@ -112,6 +112,7 @@ Flask process environment before starting the server, then open `/mockups`.
 
 Endpoints are `GET /healthz`, `GET /api/v1/hotels`, `GET /api/v1/periods`,
 `GET /api/v1/daily?start=2026-07-14&end=2026-07-14`, `GET /api/v1/outlook`,
+`GET /api/v1/hotel-workspace?hotel_id=2&year=2026&start_month=5&end_month=7`,
 `GET /api/v1/cpor/items`,
 `GET /api/v1/cpor?year=2026&start_month=7&end_month=9&item_tag=TOTRMEX`, and
 `GET /api/v1/scorecard?year=2025&month=1&hotel_id=1`. The trend uses
@@ -119,6 +120,12 @@ Endpoints are `GET /healthz`, `GET /api/v1/hotels`, `GET /api/v1/periods`,
 `ADMIN_TOKEN` to require `Authorization: Bearer <token>` on `/api/*`; leave it unset
 for local development. Health remains unauthenticated for deployment probes. Period
 rows include `period_status`, `data_basis`, certification time, and an optional note.
+
+Hotel Outlook opens a shared hotel workspace. It keeps the selected year, hotel,
+month, and P&L From and Through range in the URL; shows revenue, GOP, margin, rooms,
+CPOR, forecast hygiene, STR, and guest context; and searches independent GL account
+rows by description, account number, or item tag. Range totals are unavailable when
+any selected month is missing, so partial sums cannot look complete.
 
 Booking pace uses `GET /api/v1/pace/snapshots` and
 `GET /api/v1/pace?start=2026-07-14&end=2027-01-31&as_of=2026-07-14&compare_as_of=2026-07-01`.

@@ -5,6 +5,69 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ---
 
+## 2026-07-15 (HOTEL-WORKSPACE complete)
+
+### Shared monthly investigation view released
+- Added `query.hotel_workspace` and `/api/v1/hotel-workspace`. The contract returns a
+  full-year hotel summary plus GL-account current, budget, prior-year, and variance
+  values over a contiguous range. Mixed actual and forecast months follow the
+  reporting-period basis independently; incomplete ranges return unavailable values.
+- Replaced the slow Outlook dependency on the full prior-year scorecard join with a
+  focused core-tag aggregation and added the hotel-period-item composite fact index.
+  Live one-hotel workspace reads improved from roughly 10 seconds to 0.07 seconds.
+  All 132 live 2026 hotel-months reconciled across 22 financial, STR, and guest fields
+  with zero mismatches.
+- Expanded the shared Outlook dialog with From and Through controls, searchable P&L
+  account variances, full-year navigation, STR index and change, guest scores and
+  benchmarks, forecast hygiene, and an explicit future reviewed-notes seam. URL state
+  preserves year, hotel, selected month, and account range.
+- Live Chrome checks covered context rendering, item-tag search, two-month aggregation,
+  selected-month reset, invalid ranges, all-account expansion, responsive width, and
+  browser console output. STR percent-number source units render correctly. JavaScript
+  syntax, Python compilation, diff checks, and all 50 tests pass.
+- HOTEL-WORKSPACE is DONE and its lock is released. CPOR-EXPLORER UI is next.
+
+## 2026-07-15 (HOTEL-WORKSPACE in progress)
+
+### Shared monthly investigation view claimed by /root
+- Claimed HOTEL-WORKSPACE after DAILY-PULSE frontend completion in local commit
+  `4a6b122`. Existing Outlook already provides a bookmarkable hotel-month shell,
+  financial summary, forecast hygiene, and a 12-month table.
+- This package will turn that shell into the consistent monthly investigation view,
+  add reconciled P&L line-item variance detail from the query layer, and surface the
+  loaded STR and guest-score context. Future operating notes remain an explicit seam,
+  not fabricated content.
+- Other agents should not edit the Outlook hotel-detail dialog, its query/API
+  contracts, dashboard JavaScript/CSS, or related tests while this lock is active.
+
+### Backend contract and live performance checkpoint
+- Added `/api/v1/hotel-workspace` over `query.hotel_workspace`. It returns full-year
+  monthly context plus contiguous-range GL-account current, budget, and prior-year
+  amounts. Incomplete account ranges return unavailable values instead of partial
+  sums. Item identity remains `item_tag`.
+- Extended Outlook rows with the loaded monthly STR index and guest-score context and
+  moved its core current-versus-budget read off the expensive prior-year scorecard
+  join. Focused mixed-basis, completeness, and API tests pass.
+- Live timing showed that separate hotel and period indexes still made the one-hotel
+  annual read too slow. Added `ix_fin_hotel_period_tag` to the normalized store
+  contract; the live database index and timing verification are next.
+
+### Shared workspace UI checkpoint
+- The composite index reduced the live one-hotel workspace read from roughly 10
+  seconds to 0.07 seconds. Reconciled the optimized Outlook query against all 132
+  live 2026 scorecard rows across 22 financial, STR, and guest fields with zero
+  mismatches.
+- Expanded the production hotel dialog with bookmarkable From and Through controls,
+  complete-range P&L account variances, item-tag and account search, loaded STR and
+  guest context, and an honest stage-two operating-notes seam. The existing financial
+  summary, forecast hygiene, and 12-month table remain in the same workspace.
+- Live Chrome verification opened June 2025 for FFA with certified actual values, STR
+  index 147.4, Intent score 87.1, 174 account rows, item-tag search, and a two-month
+  range update. URL state preserved year, hotel, selected month, and account range;
+  no browser console errors occurred.
+- Corrected the STR index-change label to use the stored source percentage number
+  directly. It must not use the ratio formatter that multiplies values by 100.
+
 ## 2026-07-15 (DAILY-PULSE frontend complete)
 
 ### Last-night portfolio view released

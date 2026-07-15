@@ -189,6 +189,35 @@ def create_app(test_config=None):
             },
         })
 
+    @app.get("/api/v1/hotel-workspace")
+    def hotel_workspace():
+        hotel_id = _integer_arg("hotel_id", required=True, minimum=1)
+        year = _integer_arg("year", required=True, minimum=2000, maximum=2100)
+        start_month = _integer_arg(
+            "start_month", required=True, minimum=1, maximum=12
+        )
+        end_month = _integer_arg(
+            "end_month", required=True, minimum=1, maximum=12
+        )
+        if end_month < start_month:
+            raise ValueError("end_month must be on or after start_month")
+        as_of_text = _date_arg("as_of") or datetime.date.today().isoformat()
+        result = query.hotel_workspace(
+            hotel_id, year, start_month, end_month,
+            datetime.date.fromisoformat(as_of_text),
+        )
+        return jsonify({
+            "data": result,
+            "meta": {
+                "hotel_id": hotel_id, "year": year,
+                "start_month": start_month, "end_month": end_month,
+                "as_of": as_of_text,
+                "line_item_identity": "item_tag",
+                "range_completeness": "missing_months_return_null",
+                "month_context": "full_year",
+            },
+        })
+
     @app.get("/api/v1/cpor/items")
     def cpor_item_list():
         year = _integer_arg("year", minimum=2000, maximum=2100)

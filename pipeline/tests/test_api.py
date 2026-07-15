@@ -48,6 +48,9 @@ class ApiTest(unittest.TestCase):
         self.assertIn(b'data-view="daily"', response.data)
         self.assertIn(b'id="dailyPanel"', response.data)
         self.assertIn(b'id="dailyDrillDialog"', response.data)
+        self.assertIn(b'id="detailFromMonth"', response.data)
+        self.assertIn(b'id="detailLineBody"', response.data)
+        self.assertIn(b'id="detailRevparIndex"', response.data)
         self.assertIn(b"Last night", response.data)
         self.assertNotIn(b'id="authButton"', response.data)
 
@@ -166,6 +169,41 @@ class ApiTest(unittest.TestCase):
 
         invalid = self.client.get(
             "/api/v1/outlook?year=2025&start_month=7&end_month=6"
+        )
+        self.assertEqual(400, invalid.status_code)
+
+    def test_hotel_workspace_returns_full_year_context_and_line_item_range(self):
+        rows = []
+        for scenario, amount in (("actual", 125), ("budget", 100)):
+            rows.append({
+                "site_tag": "079", "site_name": "Test Hotel",
+                "item_tag": "I00052", "description": "Cleaning Supplies",
+                "account_number": "600100", "stat_account": "",
+                "year": 2025, "month": 6, "scenario": scenario,
+                "stat": None, "amt": amount, "source": "test",
+            })
+        storage.upsert_financial(rows)
+        storage.set_period_status(2025, 6, "certified_actual", "test close")
+        hotel_id = query.hotels()[0]["hotel_id"]
+
+        response = self.client.get(
+            f"/api/v1/hotel-workspace?hotel_id={hotel_id}&year=2025"
+            "&start_month=6&end_month=6&as_of=2025-06-12"
+        )
+
+        self.assertEqual(200, response.status_code)
+        body = response.get_json()
+        self.assertEqual("item_tag", body["meta"]["line_item_identity"])
+        self.assertEqual("full_year", body["meta"]["month_context"])
+        self.assertEqual(1, len(body["data"]["months"]))
+        line = body["data"]["line_items"][0]
+        self.assertEqual("I00052", line["item_tag"])
+        self.assertEqual(125, line["current_amount"])
+        self.assertEqual(25, line["variance_to_budget"])
+
+        invalid = self.client.get(
+            f"/api/v1/hotel-workspace?hotel_id={hotel_id}&year=2025"
+            "&start_month=7&end_month=6"
         )
         self.assertEqual(400, invalid.status_code)
 

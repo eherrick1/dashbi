@@ -95,8 +95,8 @@ See DEVLOG 2026-07-14.
 
 1. DAILY-PULSE backend (DONE 2026-07-15)
 2. DAILY-PULSE frontend (DONE 2026-07-15)
-3. HOTEL-WORKSPACE (next; fold Outlook detail into the new tab structure)
-4. CPOR-EXPLORER (UI only; backend is done)
+3. HOTEL-WORKSPACE (DONE 2026-07-15)
+4. CPOR-EXPLORER (next; UI only, backend is done)
 5. STR-WEEKLY-TAB (blocked until the revenue manager's tool arrives; design follows it)
 6. SCHEDULER
 7. HOSTING
@@ -155,7 +155,7 @@ not an agent task.
 - **Done when:** users can search and combine approved financial items and compare all
   active hotels against budget and prior year.
 
-### HOTEL-WORKSPACE - Shared hotel drilldown - TODO
+### HOTEL-WORKSPACE - Shared hotel drilldown - DONE
 - **Goal:** make a hotel clickable from Outlook, Portfolio Risk, and CPOR, with one
   consistent place to investigate its numbers.
 - **Scope:** add a bookmarkable hotel and month route, a 12-month table with current,
@@ -163,9 +163,12 @@ not an agent task.
   status, and seams for STR and operating notes.
 - **Depends on:** OUTLOOK-MATRIX. Core monthly detail is complete; line-item P&L
   expansion can share the CPOR-EXPLORER item catalog.
-- **Checkpoint:** after CPOR is complete, add contiguous From and Through month
-  controls. Aggregate numeric detail over the range and keep the monthly table. Then
-  make Hotel Outlook the first tab and default route.
+- **Completion checkpoint:** `/api/v1/hotel-workspace` returns full-year monthly
+  context and completeness-safe GL-account variances for a contiguous range. The
+  shared dialog adds From and Through controls, item search, STR and guest context,
+  forecast hygiene, the 12-month table, and stable URL state. A composite fact index
+  keeps one-hotel reads below a tenth of a second on the live store. All 50 tests and
+  live desktop/responsive browser checks pass.
 - **Done when:** selecting a hotel preserves the hotel and period in the URL and opens
   reconciled monthly and P&L detail from the query layer.
 
