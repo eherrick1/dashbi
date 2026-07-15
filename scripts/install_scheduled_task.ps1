@@ -2,7 +2,9 @@
 param(
     [string]$TaskName = "Wright.BI Nightly Refresh",
     [datetime]$At = "04:30",
-    [string]$Python = (Get-Command python -ErrorAction Stop).Source
+    [string]$Python = (Get-Command python -ErrorAction Stop).Source,
+    [string]$GcsBucket = "",
+    [string]$GcsObject = "artifacts/wrightbi.db"
 )
 
 $ErrorActionPreference = "Stop"
@@ -16,6 +18,9 @@ $actionArguments = (
     '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Python "{1}"' -f
     $runner, $Python
 )
+if ($GcsBucket) {
+    $actionArguments += ' -GcsBucket "{0}" -GcsObject "{1}"' -f $GcsBucket, $GcsObject
+}
 $action = New-ScheduledTaskAction -Execute $powershell -Argument $actionArguments
 $trigger = New-ScheduledTaskTrigger -Daily -At $At
 $settings = New-ScheduledTaskSettingsSet `

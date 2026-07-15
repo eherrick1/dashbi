@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from wrightbi import query, storage
+from wrightbi import hosting, query, storage
 from wrightbi.api import create_app
 
 
@@ -40,6 +40,20 @@ class ApiTest(unittest.TestCase):
         response = self.client.get("/healthz")
         self.assertEqual(200, response.status_code)
         self.assertEqual({"status": "ok"}, response.get_json())
+        self.assertEqual(200, self.client.get("/readyz").status_code)
+
+    def test_hosted_health_reports_artifact_generation(self):
+        artifact = {
+            "mode": "gcs", "status": "ready",
+            "generation": "42", "updated_at": "2026-07-15T18:00:00+00:00",
+        }
+        with mock.patch.object(
+            hosting, "hosted_artifact_status", return_value=artifact
+        ):
+            response = self.client.get("/healthz")
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(artifact, response.get_json()["artifact"])
 
     def test_dashboard_shell(self):
         response = self.client.get("/")
@@ -56,6 +70,11 @@ class ApiTest(unittest.TestCase):
         self.assertIn(b'id="cporTableBody"', response.data)
         self.assertIn(b"Last night", response.data)
         self.assertNotIn(b'id="authButton"', response.data)
+
+    def test_favicon_probe_is_empty_without_error(self):
+        response = self.client.get("/favicon.ico")
+        self.assertEqual(204, response.status_code)
+        self.assertEqual(b"", response.data)
 
     def test_dashboard_mockups_are_disabled_by_default(self):
         response = self.client.get("/mockups")

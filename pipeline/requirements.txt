@@ -3,3 +3,4 @@ Flask>=3.1,<4
 gunicorn>=23
 openpyxl>=3.1
 msoffcrypto-tool>=5
+google-cloud-storage>=3.7,<4

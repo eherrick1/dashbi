@@ -56,9 +56,10 @@ class SchedulerCliTest(unittest.TestCase):
         return argparse.Namespace(**values)
 
     def test_refresh_plan_uses_prior_night_and_forward_pace_window(self):
-        as_of, steps = cli._scheduled_refresh_steps(
-            self.refresh_args(pace_days=10)
-        )
+        with mock.patch.object(cli.config, "load", return_value={}):
+            as_of, steps = cli._scheduled_refresh_steps(
+                self.refresh_args(pace_days=10)
+            )
         arguments = {name: vars(args) for name, _, args in steps}
 
         self.assertEqual("2026-07-15", as_of)
@@ -68,6 +69,19 @@ class SchedulerCliTest(unittest.TestCase):
         self.assertEqual("2026-07-25", arguments["pace"]["end"])
         self.assertTrue(arguments["str"]["only_new"])
         self.assertTrue(arguments["str"]["fail_on_error"])
+
+    def test_refresh_plan_adds_publish_when_hosting_is_configured(self):
+        with mock.patch.object(cli.config, "load", return_value={
+            "hosting": {
+                "gcs_bucket": "bucket",
+                "gcs_object": "artifacts/live.db",
+            }
+        }):
+            _, steps = cli._scheduled_refresh_steps(self.refresh_args())
+
+        arguments = {name: vars(args) for name, _, args in steps}
+        self.assertEqual("bucket", arguments["publish"]["bucket"])
+        self.assertEqual("artifacts/live.db", arguments["publish"]["object"])
 
     def test_refresh_records_all_steps_and_fails_after_continuing(self):
         first = mock.Mock(return_value=7)

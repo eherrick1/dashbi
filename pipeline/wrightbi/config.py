@@ -13,7 +13,10 @@ def data_dir():
 
 def db_path():
     # WRIGHTBI_DB repoints the store (tests, network mounts, shared location).
-    return os.environ.get("WRIGHTBI_DB", os.path.join(data_dir(), "wrightbi.db"))
+    override = os.environ.get("WRIGHTBI_DB")
+    if override:
+        return override
+    return os.path.join(data_dir(), "wrightbi.db")
 
 
 def _dotenv(path):
@@ -60,6 +63,8 @@ def _apply_env(cfg, env):
         "WRIGHTBI_STR_WEEKLY_PASSWORD": ("str", "weekly_password"),
         "WRIGHTBI_STR_MONTHLY_PASSWORD": ("str", "monthly_password"),
         "WRIGHTBI_ALERT_WEBHOOK": ("scheduler", "alert_webhook"),
+        "WRIGHTBI_GCS_BUCKET": ("hosting", "gcs_bucket"),
+        "WRIGHTBI_GCS_OBJECT": ("hosting", "gcs_object"),
     }
     for env_name, (section, key) in overrides.items():
         value = env.get(env_name)

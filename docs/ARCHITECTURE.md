@@ -335,39 +335,40 @@ requests. The HTML shell contains no scorecard data.
 The illustrative `/mockups` route is disabled by default. Local design sessions can
 enable it with `WRIGHTBI_MOCKUPS=1`; hosted deployments leave the flag unset.
 
-## Hosting target (design constraint, not current work)
+## Production hosting
 
-The owner already runs three production apps on the same stack: the capital
-tool, xpenser (expense approval), and the incident app. All follow one pattern,
-and Wright.BI should slot into it when it goes online:
+Stage one is live in project `capital-processor`, region `us-central1`:
 
-- One GCP project (`capital-processor`), region `us-central1`, one Cloud Run
-  service per app, deployed from source (`gcloud run deploy --source .`) with a
-  `python:3.12-slim` + gunicorn Dockerfile.
-- Dual-mode storage switched by env vars: local runs use SQLite + disk; on
-  Cloud Run the same code uses Firestore + GCS. Nothing else changes.
-- `--allow-unauthenticated` at the edge, app-level auth via `ADMIN_TOKEN` (plus
-  `FLASK_SECRET`, `BASE_URL`). `--max-instances 1` where writes are not
-  concurrency-safe.
-- Office365 SMTP for mail. Secrets as Cloud Run env vars, never committed.
+| Resource | Production value | Purpose |
+|----------|------------------|---------|
+| Cloud Run service | `wrightbi` | Python 3.12, Flask, and gunicorn; one 1 GiB instance maximum |
+| Service URL | `https://wrightbi-u3zy5zun5a-uc.a.run.app` | Public dashboard shell and protected read API |
+| GCS bucket | `capital-processor-wrightbi` | Uniform-access database artifacts |
+| GCS object | `artifacts/wrightbi.db` | Validated, transactionally consistent SQLite snapshot |
+| Service account | `wrightbi-dashboard` | Runtime identity with object-viewer access only |
+| Secret | `wrightbi-admin-token` | Pinned `ADMIN_TOKEN` version for API bearer auth |
 
-Wright.BI differs from those apps in one important way: its query layer is SQL
-views over fact tables, so Firestore is a poor fit for the store. The likely
-online shape is one of:
+The local 4:30 AM refresh remains the only writer. After all source steps succeed, it
+uses SQLite's backup API to create a consistent temporary snapshot, validates
+`quick_check` and the required read objects, and uploads that snapshot to GCS. The
+Cloud Run service downloads the object to `/tmp/wrightbi.db` before gunicorn starts.
+Every five minutes it checks the object generation, validates a changed download, and
+atomically replaces the local file. A transient refresh failure keeps the last valid
+database and reports a stale artifact state in readiness metadata.
 
-1. **SQLite artifact on GCS (preferred for stage one).** The nightly ingest
-   (local or a Cloud Run Job) builds `wrightbi.db` and uploads it to GCS. The
-   dashboard service downloads it at startup or on a schedule and serves it
-   read-only. Cheap, simple, no new database service, and a natural fit for a
-   read-only dashboard refreshed nightly with `--max-instances 1`.
-2. **Cloud SQL Postgres** if multi-writer or realtime needs appear later. The
-   `storage.connect()` seam and plain-SQL schema were built for this swap.
+The container runs as a non-root user, binds `0.0.0.0` on Cloud Run's injected `PORT`,
+and stores no credentials or database in the image. Cloud Run is publicly invokable so
+the dashboard HTML can load, but every `/api/*` request requires the Secret
+Manager-backed bearer token. `/readyz` and `/healthz` remain public and expose only
+database readiness, artifact mode, safe status, generation, and update time.
 
-Practical consequences for code written now:
+`scripts/deploy_cloud_run.ps1` idempotently enables services, provisions the bucket,
+runtime identity and IAM, creates or reuses the admin secret, publishes the current
+database, deploys from the root Dockerfile, verifies readiness, and updates the local
+nightly task with the artifact destination. The local copy of the browser token is
+ignored at `pipeline/data/cloud_admin_token.txt`.
 
-- Keep every SQL statement portable (no SQLite-only tricks without a comment).
-- Keep all reads going through the query/view layer, never ad hoc from the UI.
-- Keep config strictly env-overridable (the `WRIGHTBI_DB` pattern) so the same
-  code runs local and on Cloud Run, matching the other apps' dual-mode style.
-- The API layer (BACKLOG API-LAYER) should be Flask + gunicorn to match the
-  existing Dockerfiles, unless there is a strong reason otherwise.
+Cloud SQL Postgres remains the stage-two option only if multi-writer or near-real-time
+requirements appear. Keep SQL portable, keep all reads in the query layer, and retain
+the environment-switched `WRIGHTBI_DB` boundary so that later change remains a storage
+swap rather than an application rewrite.

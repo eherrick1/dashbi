@@ -92,6 +92,15 @@ class ConfigEnvironmentTest(unittest.TestCase):
             result["scheduler"]["alert_webhook"],
         )
 
+    def test_database_override_does_not_touch_default_data_directory(self):
+        with mock.patch.dict(
+            os.environ, {"WRIGHTBI_DB": "C:/runtime/wrightbi.db"}, clear=True
+        ), mock.patch.object(config, "data_dir") as data_dir:
+            result = config.db_path()
+
+        self.assertEqual("C:/runtime/wrightbi.db", result)
+        data_dir.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

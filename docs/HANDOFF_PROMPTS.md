@@ -7,7 +7,7 @@ noted in each and in `BACKLOG.md`.
 
 ## Current checkpoint: fixed work order, July 15, 2026
 
-### Live coordination checkpoint: SCHEDULER complete, HOSTING next
+### Live coordination checkpoint: stage-one production complete
 
 FIX-PACK is complete in local commit `d61d2dd`. DAILY-PULSE backend is complete and
 committed locally as `dbc0fa5`. DAILY-PULSE frontend is complete. No Daily Pulse
@@ -34,6 +34,23 @@ time, with the next run on July 16. It starts when available, retries three time
 15-minute intervals, has a three-hour limit, ignores overlaps, and uses the current
 user's interactive limited session. Hotel Effectiveness stays excluded while paid API
 access is declined.
+
+SCHEDULER is committed locally as `c719c9a`. HOSTING is complete and its lock is
+released. The fixed stage-one work order is complete; no dashboard, scheduler, or
+hosting shared-file lock remains.
+
+Container packaging, atomic GCS database bootstrap and refresh, consistent artifact
+publishing, hosted health metadata, nightly publish integration, and an idempotent
+deployment script are built. Thirty-three focused tests and the deployment `-WhatIf`
+plan passed before activation.
+
+Live hosting is now active at `https://wrightbi-u3zy5zun5a-uc.a.run.app` on revision
+`wrightbi-00003-7h9`. The dedicated bucket, least-privilege service account, pinned
+admin secret, 68 MB artifact, public shell, protected API, and readiness endpoint are
+healthy. Hosted API reconciliation and authenticated desktop/responsive Chrome checks
+pass with zero severe console messages. The 4:30 AM task now includes artifact publish.
+The running service adopted a post-deploy artifact generation on its five-minute poll
+without a new revision. All 64 tests and final documentation checks pass.
 
 HOTEL-WORKSPACE is complete and its shared-file lock is released. The contract,
 composite fact index, STR/GSS context, completeness-safe P&L ranges, and shared dialog
@@ -91,14 +108,16 @@ State as of July 15, 2026:
 - Hotel Effectiveness API access carries an added fee that the owner declined. Do not
   scrape the MFA login. Check ProfitSword RevSync or Labor Sync first, then scheduled
   HE report exports. Ticket 844973 matters only if paid API access is reconsidered.
-- 56 tests pass: `python -m pytest -q` from pipeline/.
+- Stage-one production is live on Cloud Run. The protected API reads validated GCS
+  SQLite generations, and the 4:30 AM task refreshes sources then publishes the store.
+- 64 tests pass: `python -m pytest -q` from pipeline/.
 - STR passwords live in pipeline/.env; never commit .env, config.json, the
   database, star files, or transcripts (already gitignored).
 
-FIX-PACK, both DAILY-PULSE layers, HOTEL-WORKSPACE, CPOR-EXPLORER, and SCHEDULER are
-complete. STR-WEEKLY-TAB remains blocked on the owner's design artifact. Work the
-remaining BACKLOG order exactly: STR-WEEKLY-TAB only if its blocker clears, otherwise
-HOSTING.
+FIX-PACK, both DAILY-PULSE layers, HOTEL-WORKSPACE, CPOR-EXPLORER, SCHEDULER, and
+HOSTING are complete. STR-WEEKLY-TAB remains blocked on the owner's design artifact.
+Do not invent that weekly UI before the artifact arrives. CONTEXT-NOTES and MCP-LAYER
+remain stage two and require an owner decision before claiming them.
 Read docs/DASHBOARD_WORKSHOP.md "Owner direction 2026-07-15" before any UI
 work; it defines the cadence-based structure (daily pulse, weekly market,
 monthly outlook) the owner chose. Claim each item in BACKLOG before

@@ -71,8 +71,9 @@ python -m wrightbi.cli status
 The scheduler command reuses the live ingest functions above and records durable run
 and step outcomes. Its default dated plan pulls the current financial and GSS year,
 the prior night for Daily Pulse, a 180-day pace window, and only STR filenames not
-already recorded in `raw_pull`. Hotel Effectiveness is not scheduled while API access
-is declined.
+already recorded in `raw_pull`. When `WRIGHTBI_GCS_BUCKET` is configured, a sixth step
+publishes a validated, consistent database snapshot after the source steps. Hotel
+Effectiveness is not scheduled while API access is declined.
 
 ```bash
 # Inspect the exact dated plan without API calls or database writes
@@ -99,10 +100,43 @@ From the repo root, validate and then explicitly register the daily Windows task
 .\scripts\install_scheduled_task.ps1 -At "04:30"
 ```
 
-The installer uses the resolved Python executable, starts missed runs when the machine
+The installed `Wright.BI Nightly Refresh` task uses the resolved Python executable,
+starts missed runs when the machine
 becomes available, retries failures three times at 15-minute intervals, and limits a
-run to three hours. Logs are written to ignored `pipeline/data/logs`. The task is not
-registered automatically by tests or repo setup.
+run to three hours. It is active at 4:30 AM local time and includes the hosted artifact
+destination. Logs are written to ignored `pipeline/data/logs`.
+
+## Cloud Run deployment
+
+Production is served from
+`https://wrightbi-u3zy5zun5a-uc.a.run.app`. The public HTML shell contains no data;
+the read API requires the bearer token stored in Secret Manager and in ignored local
+`pipeline/data/cloud_admin_token.txt` for owner browser access.
+
+The root Dockerfile runs one non-root gunicorn worker with eight threads. At startup,
+`wrightbi.wsgi` downloads `gs://capital-processor-wrightbi/artifacts/wrightbi.db` to
+the Cloud Run in-memory filesystem, validates it, and fails closed before listening if
+the artifact is unusable. The service checks GCS generation every five minutes and
+atomically replaces only validated changes.
+
+The deployment script is idempotent and covers cloud APIs, uniform-access storage,
+the read-only runtime identity, pinned admin-token secret, artifact publishing, source
+deployment, readiness, and the nightly publisher:
+
+```powershell
+# Inspect without changing cloud state
+.\scripts\deploy_cloud_run.ps1 -WhatIf
+# Publish the current database and deploy or update production
+.\scripts\deploy_cloud_run.ps1 -Confirm:$false
+```
+
+For a database-only publish from `pipeline`, use:
+
+```bash
+python -m wrightbi.cli publish-database \
+  --bucket capital-processor-wrightbi \
+  --object artifacts/wrightbi.db
+```
 
 ## Scorecard query layer
 
@@ -134,8 +168,8 @@ The Flask API exposes the query layer without reading facts directly:
 ```bash
 cd C:\Users\edwar\Wright.BI\pipeline
 python -m flask --app wrightbi.api run --port 5087
-# Production on Linux or Cloud Run:
-gunicorn --bind :8080 wrightbi.api:app
+# Hosted entry point with database artifact bootstrap:
+gunicorn --bind :8080 wrightbi.wsgi:app
 ```
 
 Open `http://127.0.0.1:5087/` for the dashboard. Run from the `pipeline` directory so
@@ -149,7 +183,7 @@ Illustrative design mockups are disabled by default and are never needed by the
 production dashboard. For local design work only, set `WRIGHTBI_MOCKUPS=1` in the
 Flask process environment before starting the server, then open `/mockups`.
 
-Endpoints are `GET /healthz`, `GET /api/v1/hotels`, `GET /api/v1/periods`,
+Endpoints are `GET /readyz`, `GET /healthz`, `GET /api/v1/hotels`, `GET /api/v1/periods`,
 `GET /api/v1/daily?start=2026-07-14&end=2026-07-14`, `GET /api/v1/outlook`,
 `GET /api/v1/hotel-workspace?hotel_id=2&year=2026&start_month=5&end_month=7`,
 `GET /api/v1/cpor/items`,

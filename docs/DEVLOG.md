@@ -5,6 +5,85 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ---
 
+## 2026-07-15 (HOSTING complete)
+
+### Wright.BI production service released
+- Added the non-root Python 3.12 and gunicorn image, safe build exclusions, fail-closed
+  GCS artifact bootstrap, periodic generation refresh, atomic replacement, hosted
+  readiness metadata, consistent SQLite publisher, and nightly publish integration.
+- Added separate Docker and gcloud source exclusions. The verified future upload list
+  contains 25 deployable files and excludes the PBIX, local database, token, configs,
+  licensed reports, tests, and working docs.
+- Added and exercised the idempotent Cloud Run deployment script. It provisions
+  uniform-access storage, a read-only service identity, pinned Secret Manager bearer
+  token, artifact, source deployment, health checks, and the local scheduled publisher.
+- Deployed revision `wrightbi-00003-7h9` with 100 percent traffic at
+  `https://wrightbi-u3zy5zun5a-uc.a.run.app`. Readiness reports a valid GCS generation;
+  unauthenticated API calls return 401 while the public shell remains reachable.
+- Hosted reconciliation returned all 11 active hotels, all 11 July 14 Daily Pulse
+  rows, and all 11 July rooms-expense CPOR rows. Authenticated Chrome verified Daily,
+  CPOR, the shared hotel workspace, responsive width, and zero severe console messages.
+- Published generation `1784139783220382` after the final revision and confirmed the
+  already-running service adopted it on the five-minute poll without a redeploy while
+  readiness stayed healthy. This verifies the actual nightly artifact handoff.
+- Fixed activation findings in the durable code: full gcloud instance flag names,
+  non-throwing resource probes, edge-propagation readiness retries, lazy database-path
+  fallback evaluation for the non-root image, and an empty favicon response.
+- All 64 tests, Python and JavaScript syntax, JSON parsing, PowerShell parsing, Git
+  checks, Cloud Build, hosted readiness, API auth, live data reconciliation, and browser
+  checks pass. HOSTING is DONE and its lock is released. The fixed stage-one work order
+  is complete; STR-WEEKLY-TAB remains externally blocked on the owner's design artifact.
+
+## 2026-07-15 (HOSTING in progress)
+
+### Cloud deployment package claimed by /root
+- Claimed HOSTING after SCHEDULER completion in local commit `c719c9a`. The weekly STR
+  tab remains blocked on the owner's design artifact.
+- The durable target is the existing stage-one Cloud Run design in ARCHITECTURE: one
+  read-only Flask and gunicorn service with app-level bearer auth and a SQLite database
+  artifact, leaving Cloud SQL as a later multi-writer option.
+- This pass will close packaging, runtime configuration, artifact retrieval, health,
+  deployment, and operator-runbook gaps. Other agents should not edit deployment
+  files, runtime database bootstrap, hosting docs, or related tests while this lock is
+  active.
+
+### Hosting package checkpoint
+- Added a non-root Python 3.12 and gunicorn container that binds Cloud Run's injected
+  port, plus a narrow build context that excludes local data, credentials, licensed
+  reports, tests, and the legacy PBIX.
+- Added a GCS artifact manager that downloads to a temporary file, validates SQLite
+  integrity and required read objects, atomically replaces the serving database, and
+  periodically checks object generations while retaining the last valid artifact on
+  transient refresh failures. Hosted health exposes only safe artifact status.
+- Added a consistent SQLite backup publisher and optional nightly publish step. Local
+  publishing can use ADC or the current gcloud user token; hosted reads use the Cloud
+  Run service identity. Thirty-three focused hosting, API, CLI, and configuration
+  tests pass.
+- Added an idempotent deployment script for the bucket, service account, pinned admin
+  token secret, artifact, Cloud Run source deployment, health check, and nightly task
+  update. PowerShell parsing and its `-WhatIf` plan pass. No cloud resources have been
+  created by this package yet.
+
+### Live Cloud Run checkpoint
+- Provisioned uniform-access bucket `capital-processor-wrightbi`, read-only service
+  account `wrightbi-dashboard`, Secret Manager secret `wrightbi-admin-token`, and the
+  validated 68 MB `artifacts/wrightbi.db` object. The admin token is also retained only
+  in ignored local `pipeline/data/cloud_admin_token.txt` for browser access.
+- Deployed `wrightbi-00003-7h9` in `us-central1` with one 1 GiB instance maximum,
+  20-request concurrency, the pinned secret version, and 100 percent traffic. Public
+  HTML and readiness are reachable; API reads require the bearer token.
+- Fixed two activation findings before the final revision: gcloud requires the full
+  min/max instance flag names, and `config.db_path()` eagerly created its local default
+  even when the hosted path override was set. The deployment health probe now retries
+  edge propagation through `/readyz`.
+- Hosted reconciliation returns ready artifact generation `1784139461437323`, 11
+  active hotels, 11 July 14 Daily Pulse rows, and 11 July rooms-expense CPOR rows.
+  Authenticated Chrome verified Daily, CPOR, the shared hotel workspace, 500-pixel
+  responsive width, and zero severe console messages.
+- Updated the enabled 4:30 AM task with the bucket and object. Its dry run now shows a
+  sixth publish step after all source refreshes. Final full-suite and documentation
+  checks remain before releasing HOSTING.
+
 ## 2026-07-15 (SCHEDULER complete)
 
 ### Nightly refresh activated

@@ -399,7 +399,7 @@ def cmd_ingest_str_dir(a):
 
 
 # ---------- unattended refresh ----------
-REFRESH_STEPS = ("financials", "gss", "daily", "pace", "str")
+REFRESH_STEPS = ("financials", "gss", "daily", "pace", "str", "publish")
 
 
 def _scheduled_refresh_steps(a):
@@ -433,6 +433,13 @@ def _scheduled_refresh_steps(a):
             path=a.str_dir, only_new=True, fail_on_error=True,
         )),
     ]
+    hosting_cfg = config.load().get("hosting", {})
+    bucket_name = hosting_cfg.get("gcs_bucket")
+    if bucket_name:
+        planned.append(("publish", cmd_publish_database, argparse.Namespace(
+            bucket=bucket_name,
+            object=hosting_cfg.get("gcs_object") or "artifacts/wrightbi.db",
+        )))
     selected = set(a.steps)
     return as_of.isoformat(), [step for step in planned if step[0] in selected]
 
@@ -521,6 +528,25 @@ def cmd_refresh(a):
 
 def cmd_refresh_status(a):
     print(json.dumps(storage.refresh_runs(a.limit), indent=2))
+
+
+def cmd_publish_database(a):
+    from .hosting import publish_database
+    hosting_cfg = config.load().get("hosting", {})
+    bucket_name = a.bucket or hosting_cfg.get("gcs_bucket")
+    if not bucket_name:
+        raise SystemExit(
+            "No GCS bucket configured. Set WRIGHTBI_GCS_BUCKET or pass --bucket."
+        )
+    object_name = (
+        a.object or hosting_cfg.get("gcs_object") or "artifacts/wrightbi.db"
+    )
+    result = publish_database(bucket_name, object_name)
+    storage.log_pull("hosting", f"gs://{bucket_name}/{object_name}", {
+        "generation": result["generation"], "status": "published",
+    }, result["size"])
+    print(json.dumps(result, indent=2))
+    return result["size"]
 
 
 def cmd_status(a):
@@ -674,6 +700,11 @@ def main(argv=None):
     s = sub.add_parser("refresh-status")
     s.add_argument("--limit", type=int, default=10)
     s.set_defaults(fn=cmd_refresh_status)
+
+    s = sub.add_parser("publish-database")
+    s.add_argument("--bucket", default=None)
+    s.add_argument("--object", default=None)
+    s.set_defaults(fn=cmd_publish_database)
 
     sub.add_parser("status").set_defaults(fn=cmd_status)
 

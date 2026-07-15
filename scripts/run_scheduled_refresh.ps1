@@ -2,6 +2,8 @@
 param(
     [string]$Python = (Get-Command python -ErrorAction Stop).Source,
     [string]$AsOfDate = "",
+    [string]$GcsBucket = "",
+    [string]$GcsObject = "artifacts/wrightbi.db",
     [switch]$DryRun
 )
 
@@ -14,6 +16,10 @@ New-Item -ItemType Directory -Path $logRoot -Force | Out-Null
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $logPath = Join-Path $logRoot "refresh-$stamp.log"
 $arguments = @("-m", "wrightbi.cli", "refresh")
+if ($GcsBucket) {
+    $env:WRIGHTBI_GCS_BUCKET = $GcsBucket
+    $env:WRIGHTBI_GCS_OBJECT = $GcsObject
+}
 if ($AsOfDate) {
     $arguments += @("--as-of", $AsOfDate)
 }

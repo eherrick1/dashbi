@@ -5,7 +5,7 @@ import os
 
 from flask import Flask, jsonify, render_template, request
 
-from . import query
+from . import hosting, query
 
 
 def _integer_arg(name, required=False, minimum=None, maximum=None):
@@ -47,6 +47,10 @@ def create_app(test_config=None):
         app.config.update(test_config)
 
     @app.before_request
+    def refresh_database_artifact():
+        hosting.refresh_hosted_database()
+
+    @app.before_request
     def require_api_token():
         expected = app.config.get("ADMIN_TOKEN", "")
         if not expected or not request.path.startswith("/api/"):
@@ -70,13 +74,18 @@ def create_app(test_config=None):
             "error": {"code": "invalid_request", "message": str(error)}
         }), 400
 
+    @app.get("/readyz")
     @app.get("/healthz")
     def healthz():
         try:
             healthy = query.health()
         except Exception:
             healthy = False
-        return jsonify({"status": "ok" if healthy else "unavailable"}), (
+        payload = {"status": "ok" if healthy else "unavailable"}
+        artifact = hosting.hosted_artifact_status()
+        if artifact["mode"] == "gcs":
+            payload["artifact"] = artifact
+        return jsonify(payload), (
             200 if healthy else 503
         )
 
@@ -86,6 +95,10 @@ def create_app(test_config=None):
             "dashboard.html",
             auth_enabled=bool(app.config.get("ADMIN_TOKEN")),
         )
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return "", 204
 
     @app.get("/mockups")
     def dashboard_mockups():

@@ -61,6 +61,10 @@
   "scheduler": {
     "alert_webhook": ""
   },
+  "hosting": {
+    "gcs_bucket": "",
+    "gcs_object": "artifacts/wrightbi.db"
+  },
   "str": {
     "weekly_password": "SET_IN_ENV",
     "monthly_password": "SET_IN_ENV",

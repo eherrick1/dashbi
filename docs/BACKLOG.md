@@ -99,7 +99,7 @@ See DEVLOG 2026-07-14.
 4. CPOR-EXPLORER (DONE 2026-07-15)
 5. STR-WEEKLY-TAB (blocked until the revenue manager's tool arrives; design follows it)
 6. SCHEDULER (DONE 2026-07-15)
-7. HOSTING (next while STR-WEEKLY-TAB remains blocked)
+7. HOSTING (DONE 2026-07-15)
 
 HE-ACCESS stays externally blocked. CONTEXT-NOTES and MCP-LAYER are stage two.
 Any dashboard redesign beyond these packages is an owner workshop discussion,
@@ -241,9 +241,14 @@ not an agent task.
   dashboard is live.
 - **Depends on:** API-LAYER.
 
-### HOSTING — Move from local to online — TODO
+### HOSTING - Move from local to online - DONE
 - **Goal:** make the dashboard reachable beyond the owner's machine when ready.
 - **Scope:** choose a host, move the store (SQLite to Postgres if needed), deploy the
   API and front end, add auth. The adapter/store/serving split means this is a swap,
   not a rewrite.
 - **Depends on:** FRONTEND, API-LAYER.
+- **Completion checkpoint:** stage-one production is live on Cloud Run behind
+  Secret Manager bearer auth. The non-root container atomically serves validated GCS
+  SQLite generations, the nightly task publishes consistent snapshots, and the
+  idempotent deploy script provisions and verifies the full path. Hosted API and
+  authenticated browser checks pass, as do all 64 local tests.
