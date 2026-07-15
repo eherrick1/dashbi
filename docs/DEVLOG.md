@@ -5,6 +5,33 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ---
 
+## 2026-07-15 (evening owner review of the hosted release)
+
+### Live review, sign-in fixes, and verified diagnosis of the "only Daily works" report
+- Independently reviewed the day's seven delivered packages: 64 tests pass, the
+  Cloud Run service answers /readyz with a ready artifact, the nightly 4:30 AM
+  task is registered, and the store carries scheduler ledgers and one Daily
+  Pulse night (2026-07-14).
+- Restored the STR password lines that HEAD's .env.example had lost and
+  documented the new webhook and GCS variables.
+- Owner reviewed the hosted dashboard live. Daily Pulse approved as-is.
+- Diagnosed the owner-reported "only Daily works": the pre-sign-in bootstrap
+  fetches (periods, hotels) failed with 401 and were never retried, starving
+  every tab except Daily. Fix: successful sign-in now reloads the app.
+  Verified Scorecard and CPOR Explorer live on Cloud Run after the fix logic.
+- Auth usability decisions by the owner: the dashboard secret persists in
+  localStorage (enter once per device, not per tab) and the UI calls it a
+  password, not a token ("Sign in" button, "Enter the dashboard password").
+- All three fixes are committed and require one redeploy to go live. Existing
+  signed-in browsers only need a manual refresh.
+
+### Known small follow-ups (not blocking)
+- Scorecard period select still defaults to the newest loaded month (Dec 2026
+  forecast); it should default to the current calendar month.
+- fact_room_daily holds only 2026-07-14; run
+  `python -m wrightbi.cli ingest-profitsword-daily --start 2026-01-01 --end 2026-07-14`
+  once from the owner's machine to backfill the Daily month grids, then publish.
+
 ## 2026-07-15 (HOSTING complete)
 
 ### Wright.BI production service released

@@ -131,6 +131,15 @@ not an agent task.
 - **Done when:** the owner can open the dashboard in the morning and see last
   night's rooms, rate, and variance per hotel without touching a filter.
 
+### POLISH-PACK - Post-release small items - TODO (do first next session)
+- **Scope:** (1) redeploy so the committed sign-in reload, localStorage
+  persistence, and password wording go live; (2) default the Scorecard period
+  select to the current calendar month, not the newest loaded month; (3) backfill
+  daily history with `ingest-profitsword-daily --start 2026-01-01 --end 2026-07-14`
+  and publish the artifact so Daily month grids have depth.
+- **Done when:** a first-time device signs in once and every tab works, the
+  Scorecard opens on the current month, and hotel Daily grids show the year.
+
 ### STR-WEEKLY-TAB - Weekly market index view - BLOCKED (waiting on an artifact)
 - **Goal:** a weekly STR tab showing every hotel's index performance and trends,
   used as a diagnosing tool alongside the financial data.
