@@ -94,8 +94,8 @@ See DEVLOG 2026-07-14.
 **Remaining work order (owner decision 2026-07-15 evening, do these in sequence, no picking):**
 
 1. DAILY-PULSE backend (DONE 2026-07-15)
-2. DAILY-PULSE frontend (next: last-night view, becomes the landing page)
-3. HOTEL-WORKSPACE (fold Outlook default-landing work into the new tab structure)
+2. DAILY-PULSE frontend (DONE 2026-07-15)
+3. HOTEL-WORKSPACE (next; fold Outlook detail into the new tab structure)
 4. CPOR-EXPLORER (UI only; backend is done)
 5. STR-WEEKLY-TAB (blocked until the revenue manager's tool arrives; design follows it)
 6. SCHEDULER
@@ -105,7 +105,7 @@ HE-ACCESS stays externally blocked. CONTEXT-NOTES and MCP-LAYER are stage two.
 Any dashboard redesign beyond these packages is an owner workshop discussion,
 not an agent task.
 
-### DAILY-PULSE - Last-night rooms performance view - TODO (frontend next; backend complete 2026-07-15)
+### DAILY-PULSE - Last-night rooms performance view - DONE
 - **Goal:** answer the owner's daily question: rooms sold last night, at what
   rate, versus forecast and budget. See docs/DASHBOARD_WORKSHOP.md "Owner
   direction 2026-07-15".
@@ -123,6 +123,11 @@ not an agent task.
 - **Frontend scope:** a Daily tab that opens on last night across all active
   hotels, allows a trailing-days view, and drills into the day-by-day month grid
   for one hotel. This becomes the landing page.
+- **Frontend checkpoint:** Daily Pulse is the landing view with one, three, and
+  seven-day windows, issue-first sorting, forecast and budget deltas, responsive
+  styling, and a bookmarkable hotel month grid. Live Chrome checks covered all 11
+  hotels, trailing-window switching, the existing Scorecard tab, and the drill.
+  JavaScript syntax, Python compilation, and all 48 tests pass.
 - **Done when:** the owner can open the dashboard in the morning and see last
   night's rooms, rate, and variance per hotel without touching a filter.
 

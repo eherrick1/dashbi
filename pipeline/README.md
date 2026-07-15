@@ -100,11 +100,11 @@ gunicorn --bind :8080 wrightbi.api:app
 ```
 
 Open `http://127.0.0.1:5087/` for the dashboard. Run from the `pipeline` directory so
-Python can import the `wrightbi` package. The responsive UI contains Scorecard,
-Hotel outlook, CPOR, Rooms labor, Data, and Booking pace views with shared property
-filters. It also
-shows the accounting basis, financial exceptions, portfolio summaries, and a year
-trend. No frontend build step is required.
+Python can import the `wrightbi` package. Daily Pulse is the landing view, with Hotel
+outlook, Scorecard, CPOR, Rooms labor, Data, and Booking pace available behind tabs.
+Shared property filters apply across views. The monthly views also show the accounting
+basis, financial exceptions, portfolio summaries, and a year trend. No frontend build
+step is required.
 
 Illustrative design mockups are disabled by default and are never needed by the
 production dashboard. For local design work only, set `WRIGHTBI_MOCKUPS=1` in the
@@ -134,6 +134,12 @@ ADR, RevPAR, and actual-minus-forecast/budget variances for windows up to 31 day
 Actual and budget are current window pulls. Forecast ingest makes one request per stay
 date with `AsOfDate` set to the prior day, so elapsed dates compare with the operating
 forecast that existed before actualization.
+
+The Daily Pulse UI opens on the prior calendar night, ranks forecast exceptions first,
+and offers one, three, and seven-day windows. Its table shows actual rooms, occupancy,
+ADR, RevPAR, and rooms revenue with forecast and budget deltas supplied by the API.
+Selecting a hotel opens its day-by-day month grid. Daily URLs preserve the selected
+window and drill with `view=daily`, `days`, `daily_hotel_id`, and `date` parameters.
 
 ## How scenarios work (important)
 

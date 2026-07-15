@@ -121,6 +121,53 @@ tbody tr:hover td { background: #f7fbfa; }
 .pace-summary { margin-top: 0; }
 .positive { color: #08766c; font-weight: 750; }
 
+.daily-workspace { padding-top: 10px; }
+.daily-header { display: flex; align-items: end; justify-content: space-between; gap: 28px; padding: 10px 0 18px; }
+.daily-header > div:first-child > p:last-child { margin: 7px 0 0; color: var(--muted); }
+.daily-window { height: 43px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: #edf1ef; display: flex; }
+.daily-window button { padding: 0 14px; border: 0; border-radius: 5px; color: var(--muted); background: transparent; font-size: 12px; }
+.daily-window button[aria-pressed="true"] { color: var(--ink); background: white; box-shadow: 0 1px 4px rgba(20,50,55,.12); font-weight: 750; }
+.daily-status { margin-bottom: 12px; padding: 10px 12px; border: 1px solid #cde5df; border-radius: 8px; color: #355e5b; background: #eef8f5; font-size: 12px; }
+.daily-summary { margin-bottom: 15px; }
+.daily-summary .summary-card { min-height: 112px; }
+.daily-table-panel { margin-top: 0; }
+.daily-scroll { max-height: calc(100vh - 410px); }
+.daily-table th { position: sticky; top: 0; z-index: 2; }
+.daily-table th:first-child { z-index: 3; }
+.daily-table td { padding: 8px 12px; }
+.daily-table td:first-child { border-left: 4px solid transparent; }
+.daily-row.bad td:first-child { border-left-color: var(--red); }
+.daily-row.watch td:first-child { border-left-color: var(--gold); }
+.daily-row.good td:first-child { border-left-color: var(--teal); }
+.daily-hotel { padding: 7px 0; border: 0; color: var(--ink); background: transparent; font-weight: 750; text-align: left; }
+.daily-hotel:hover { color: var(--teal); text-decoration: underline; }
+.daily-signal { display: inline-flex; min-width: 86px; justify-content: center; padding: 4px 7px; border-radius: 999px; font-size: 9px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; }
+.daily-signal.good { color: #176b60; background: var(--teal-soft); }
+.daily-signal.watch { color: #7b5c1f; background: #fbf3df; }
+.daily-signal.bad { color: var(--red); background: var(--red-soft); }
+.daily-signal.no-data { color: var(--muted); background: #edf1ef; }
+.daily-metric { display: inline-flex; min-width: 95px; flex-direction: column; align-items: flex-end; gap: 2px; }
+.daily-metric strong { color: var(--ink); font: 600 16px Georgia, serif; font-variant-numeric: tabular-nums; }
+.daily-metric small { font-size: 9px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.daily-drill-dialog { width: min(1240px, calc(100% - 32px)); max-height: calc(100vh - 32px); padding: 0; overflow: hidden; }
+.daily-drill-shell { max-height: calc(100vh - 32px); padding: 24px; overflow: auto; }
+.daily-drill-nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 14px 0 10px; }
+.daily-drill-nav p { margin: 0; color: var(--muted); font-size: 12px; text-align: center; }
+.daily-weekdays, .daily-month-grid { min-width: 940px; display: grid; grid-template-columns: repeat(7, minmax(120px, 1fr)); gap: 6px; }
+.daily-weekdays { margin-bottom: 6px; }
+.daily-weekdays span { color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .07em; text-align: center; text-transform: uppercase; }
+.daily-day { min-height: 122px; padding: 10px; border: 1px solid var(--line); border-top: 4px solid var(--teal); border-radius: 7px; background: white; }
+.daily-day.bad { border-top-color: var(--red); background: #fdf8f7; }
+.daily-day.watch { border-top-color: var(--gold); background: #fdfaf2; }
+.daily-day.empty { border-top-color: var(--line); background: #f7f9f8; }
+.daily-day.blank { visibility: hidden; }
+.daily-day strong, .daily-day span, .daily-day small { display: block; }
+.daily-day strong { margin-bottom: 8px; font: 600 18px Georgia, serif; }
+.daily-day span { margin-top: 3px; color: var(--ink); font-size: 10px; font-variant-numeric: tabular-nums; }
+.daily-day.empty span { color: var(--muted); }
+.daily-day small { margin-top: 8px; font-size: 9px; line-height: 1.35; }
+
 .outlook-workspace { padding-top: 10px; }
 .outlook-header { display: flex; align-items: end; justify-content: space-between; gap: 28px; padding: 10px 0 18px; }
 .outlook-header > div:first-child > p:last-child { margin: 7px 0 0; color: var(--muted); }
@@ -187,6 +234,7 @@ dialog label, dialog input { width: 100%; }
   .summary-card:last-child { grid-column: span 2; }
   .outlook-header { align-items: stretch; flex-direction: column; }
   .outlook-controls { align-items: stretch; }
+  .daily-header { align-items: stretch; flex-direction: column; }
   .detail-values { grid-template-columns: 1fr 1fr; }
   .detail-values article:nth-child(2) { border-right: 0; }
   .detail-values article:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
@@ -218,6 +266,10 @@ dialog label, dialog input { width: 100%; }
   .pace-intro, .pace-controls { align-items: stretch; flex-direction: column; }
   .pace-controls label, .pace-controls input, .pace-controls select, .pace-controls .primary-button { width: 100%; }
   .outlook-controls { flex-direction: column; }
+  .daily-window { width: 100%; }
+  .daily-window button { flex: 1; }
+  .daily-drill-nav { align-items: stretch; flex-wrap: wrap; }
+  .daily-drill-nav p { width: 100%; order: -1; }
   .outlook-controls label, .outlook-controls select { width: 100%; }
   .outlook-horizons { width: 100%; overflow-x: auto; }
   .outlook-horizons button { flex: 1; white-space: nowrap; }

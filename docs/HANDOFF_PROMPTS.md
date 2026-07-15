@@ -7,11 +7,12 @@ noted in each and in `BACKLOG.md`.
 
 ## Current checkpoint: fixed work order, July 15, 2026
 
-### Live coordination checkpoint: DAILY-PULSE backend complete, frontend next
+### Live coordination checkpoint: DAILY-PULSE complete, HOTEL-WORKSPACE next
 
 FIX-PACK is complete in local commit `d61d2dd`. DAILY-PULSE backend is complete and
-its shared-file lock is released. DAILY-PULSE frontend is next in the fixed work
-order and must be claimed in BACKLOG before edits begin.
+committed locally as `dbc0fa5`. DAILY-PULSE frontend is complete. No Daily Pulse
+shared-file lock remains. HOTEL-WORKSPACE is next and must be claimed in BACKLOG
+before edits begin.
 
 The live contract is confirmed. Use
 `/PS-Handlers/api/DataPortalv3/DailyExtended` with ISO `BD` and `ED`, `dataSetID`, and
@@ -24,6 +25,15 @@ snapshot, differ from actual for all 11 hotels, and preserve the operating compa
 before ProfitSword actualizes the date. Query and API coverage and all derived math
 reconciled exactly. Python compilation and all 48 tests pass. The frontend should use
 the API values directly and must not recalculate ratios or variances in JavaScript.
+It must open on last night across active hotels, offer trailing-days windows, and
+provide a one-hotel month grid drilldown while keeping existing views reachable.
+
+The Daily Pulse frontend is the default landing view with one, three, and seven-day
+windows, exception-first sorting, API-provided forecast and budget deltas, and a
+bookmarkable hotel month grid. Live Chrome checks covered 11-row landing data,
+trailing-window switching, the existing 11-row Scorecard, a 31-day hotel drill, and
+responsive layout. Dashboard shell assertions, JavaScript syntax, Python compilation,
+and all 48 tests pass. Keep the unrelated `.env.example` edit out of future commits.
 
 A pre-existing `.env.example` change adds empty STR password placeholders. It contains
 no secrets and is intentionally kept separate from FIX-PACK history.
@@ -56,8 +66,8 @@ State as of July 15, 2026:
 - STR passwords live in pipeline/.env; never commit .env, config.json, the
   database, star files, or transcripts (already gitignored).
 
-FIX-PACK and DAILY-PULSE backend are complete. Work the remaining BACKLOG order
-exactly: DAILY-PULSE frontend, then HOTEL-WORKSPACE, then CPOR-EXPLORER UI, then
+FIX-PACK and both DAILY-PULSE layers are complete. Work the remaining BACKLOG order
+exactly: HOTEL-WORKSPACE, then CPOR-EXPLORER UI, then
 STR-WEEKLY-TAB (only if its blocker cleared), then SCHEDULER, then HOSTING.
 Read docs/DASHBOARD_WORKSHOP.md "Owner direction 2026-07-15" before any UI
 work; it defines the cadence-based structure (daily pulse, weekly market,

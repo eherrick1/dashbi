@@ -5,6 +5,55 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ---
 
+## 2026-07-15 (DAILY-PULSE frontend complete)
+
+### Last-night portfolio view released
+- Made Daily Pulse the dashboard landing view. It defaults to the prior calendar
+  night, supports one, three, and seven-day windows, and ranks hotel-days below the
+  prior-day forecast first. Summary cards show rooms, rooms revenue, forecast and
+  budget exception counts, and loaded coverage.
+- The hotel table displays actual rooms, occupancy, ADR, RevPAR, and rooms revenue
+  with forecast and budget variances returned by `/api/v1/daily`. Selecting a hotel
+  opens a bookmarkable day-by-day month grid with previous and next month controls.
+  Missing days are unavailable, never zero-filled.
+- Preserved all existing tabs and their loading paths. Daily, trailing-window, monthly
+  Scorecard, direct-link drill, and responsive rendering were exercised in Chrome
+  against the live store. July 14 rendered 11 properties, 988 rooms, and $201,912 in
+  rooms revenue; the month grid rendered all 31 July days with the loaded night in
+  place. No application JavaScript errors occurred.
+- Dashboard shell assertions, JavaScript syntax, Python compilation, diff checks, and
+  all 48 tests pass. DAILY-PULSE is DONE and its shared-file lock is released.
+  HOTEL-WORKSPACE is next in the fixed work order.
+
+## 2026-07-15 (DAILY-PULSE frontend implementation checkpoint)
+
+### Daily landing view and month drill built
+- Added Daily Pulse as the default dashboard view. It opens on last night, offers
+  one, three, and seven-day windows, ranks forecast exceptions first, and shows
+  rooms, occupancy, ADR, RevPAR, and rooms revenue with API-provided forecast and
+  budget variances.
+- Added a bookmarkable hotel month drill with previous and next month controls. Each
+  calendar tile shows actual room results and the prior-day forecast comparison; days
+  without loaded facts remain visibly unavailable instead of appearing as zero.
+- Preserved Scorecard, Hotel Outlook, CPOR, Rooms labor, Data, and Booking pace behind
+  their existing tabs and made the hero and filter state follow the selected view.
+- Live headless-Chrome checks rendered July 14 for all 11 hotels with 988 rooms sold,
+  $201,912 rooms revenue, six forecast exceptions, and three budget exceptions. The
+  direct-link month drill rendered July 14 correctly. The existing 48-test suite,
+  JavaScript syntax, and Python compilation pass; shell assertions and final browser
+  regression checks are next.
+
+## 2026-07-15 (DAILY-PULSE frontend in progress)
+
+### Landing view claimed by /root
+- Claimed the frontend half after completing the backend in local commit `dbc0fa5`.
+  The UI scope is a last-night portfolio view, trailing-days control, and hotel month
+  drilldown, using `/api/v1/daily` values without browser-side metric calculations.
+- This view will become the default landing route and preserve the existing monthly,
+  pace, and scorecard views behind their tabs. Other agents should not edit the
+  dashboard template, CSS, JavaScript, or related browser/API route tests while this
+  lock is active.
+
 ## 2026-07-15 (DAILY-PULSE backend complete)
 
 ### Daily room contract released for frontend work

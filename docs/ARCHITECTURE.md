@@ -249,7 +249,14 @@ HTML, responsive CSS, and dependency-free JavaScript in `wrightbi/templates` and
 `wrightbi/static`. There is no separate frontend build or package manager. The UI
 reads only the versioned API and never opens SQLite directly.
 
-The four legacy Power BI pages map to Scorecard, CPOR, Rooms labor, and Data tabs.
+Daily Pulse is the landing view and reads `/api/v1/daily`. It defaults to the prior
+calendar night across all active hotels, provides one, three, and seven-day windows,
+and ranks hotel-days below forecast first. Each metric displays the actual value plus
+the API-provided forecast and budget variances. Selecting a hotel opens a month grid
+with visibly unavailable days where facts have not been loaded. `view`, `days`,
+`daily_hotel_id`, and `date` URL parameters preserve the daily context.
+
+The four legacy Power BI pages remain available as Scorecard, CPOR, Rooms labor, and Data tabs.
 Period and property filters apply across them. The scorecard also adds a financial
 score trend and a financially defined exceptions filter. Period status is prominent
 so users can see whether `current_*` values mean certified actual or primary forecast.

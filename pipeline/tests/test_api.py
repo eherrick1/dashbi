@@ -45,6 +45,10 @@ class ApiTest(unittest.TestCase):
         response = self.client.get("/")
         self.assertEqual(200, response.status_code)
         self.assertIn(b"Wright.BI", response.data)
+        self.assertIn(b'data-view="daily"', response.data)
+        self.assertIn(b'id="dailyPanel"', response.data)
+        self.assertIn(b'id="dailyDrillDialog"', response.data)
+        self.assertIn(b"Last night", response.data)
         self.assertNotIn(b'id="authButton"', response.data)
 
     def test_dashboard_mockups_are_disabled_by_default(self):

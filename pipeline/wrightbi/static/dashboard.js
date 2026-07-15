@@ -1,9 +1,12 @@
 const state = {
-  periods: [], hotels: [], rows: [], history: [], view: "scorecard",
+  periods: [], hotels: [], rows: [], history: [], view: "daily",
   exceptionsOnly: false, token: sessionStorage.getItem("wrightbiToken") || "",
   loadVersion: 0, paceSnapshots: [], paceRows: [],
   outlookRows: [], outlookHorizon: "month", outlookStartMonth: null,
   outlookYear: null, detailRows: [], detailHotelId: null, detailMonth: null,
+  dailyRows: [], dailyDays: 1, dailyEnd: null, dailyLoadVersion: 0, dailyError: null,
+  dailyDrillRows: [], dailyDrillHotelId: null,
+  dailyDrillYear: null, dailyDrillMonth: null,
 };
 
 const el = (id) => document.getElementById(id);
@@ -15,6 +18,22 @@ const money2 = (value) => value == null ? "--" : Number(value).toLocaleString("e
 const signedNumber = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${number(value)}`;
 const signedCurrency = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${currency(value)}`;
 const signedPercent = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${percent(value)}`;
+const signedPoints = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${number(Number(value) * 100, 1)} pts`;
+const localIsoDate = (date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+const parseIsoDate = (value) => new Date(`${value}T00:00:00`);
+const shiftIsoDate = (value, days) => {
+  const date = parseIsoDate(value);
+  date.setDate(date.getDate() + days);
+  return localIsoDate(date);
+};
+const longDate = (value) => new Intl.DateTimeFormat("en", {
+  weekday: "long", month: "long", day: "numeric", year: "numeric",
+}).format(parseIsoDate(value));
 const outlookVarianceText = (label, budget, variancePercent, varianceDollars) => {
   const usePercent = Number(budget) > 0 && variancePercent != null;
   return `${label} ${usePercent ? signedPercent(variancePercent) : signedCurrency(varianceDollars)}`;
@@ -63,6 +82,206 @@ function populateFilters() {
     option.textContent = hotel.hotel_name;
     hotelSelect.append(option);
   });
+}
+
+function dailySignal(row) {
+  const required = [
+    row.actual_occupied_rooms, row.actual_rooms_revenue,
+    row.occupied_rooms_vs_forecast, row.rooms_revenue_vs_forecast,
+    row.occupied_rooms_vs_budget, row.rooms_revenue_vs_budget,
+  ];
+  if (required.some((value) => value == null || !Number.isFinite(Number(value)))) return "no-data";
+  if (Number(row.occupied_rooms_vs_forecast) < 0 || Number(row.rooms_revenue_vs_forecast) < 0) return "bad";
+  if (Number(row.occupied_rooms_vs_budget) < 0 || Number(row.rooms_revenue_vs_budget) < 0) return "watch";
+  return "good";
+}
+
+function dailyMetricCell(value, forecastVariance, budgetVariance, formatter, varianceFormatter) {
+  const cell = document.createElement("td");
+  const stack = document.createElement("span");
+  stack.className = "daily-metric";
+  const actual = document.createElement("strong");
+  actual.textContent = formatter(value);
+  const forecast = document.createElement("small");
+  forecast.textContent = `Fcst ${varianceFormatter(forecastVariance)}`;
+  if (forecastVariance != null) forecast.className = Number(forecastVariance) >= 0 ? "positive" : "negative";
+  const budget = document.createElement("small");
+  budget.textContent = `Budget ${varianceFormatter(budgetVariance)}`;
+  if (budgetVariance != null) budget.className = Number(budgetVariance) >= 0 ? "positive" : "negative";
+  stack.append(actual, forecast, budget);
+  cell.append(stack);
+  return cell;
+}
+
+function renderDaily() {
+  const rows = state.dailyRows;
+  const start = shiftIsoDate(state.dailyEnd, -(state.dailyDays - 1));
+  const total = (key) => rows.reduce((sum, row) => sum + (Number(row[key]) || 0), 0);
+  const forecastExceptions = rows.filter((row) =>
+    Number(row.occupied_rooms_vs_forecast) < 0 || Number(row.rooms_revenue_vs_forecast) < 0
+  ).length;
+  const budgetExceptions = rows.filter((row) =>
+    Number(row.occupied_rooms_vs_budget) < 0 || Number(row.rooms_revenue_vs_budget) < 0
+  ).length;
+  const hotels = new Set(rows.map((row) => row.hotel_id));
+
+  el("dailyRangeLabel").textContent = state.dailyDays === 1
+    ? `Operating night: ${longDate(state.dailyEnd)}`
+    : `${longDate(start)} through ${longDate(state.dailyEnd)}`;
+  el("dailyStatus").textContent = state.dailyError || (rows.length
+    ? "Forecast compares each stay date with its prior-day ProfitSword snapshot. Variances are actual minus comparison."
+    : "No daily room facts are loaded for this window. Refresh the DailyExtended ingest before using this view.");
+  el("dailyRooms").textContent = state.dailyError ? "--" : number(total("actual_occupied_rooms"));
+  el("dailyRevenue").textContent = state.dailyError ? "--" : currency(total("actual_rooms_revenue"));
+  el("dailyForecastExceptions").textContent = state.dailyError ? "--" : number(forecastExceptions);
+  el("dailyBudgetExceptions").textContent = state.dailyError ? "--" : number(budgetExceptions);
+  el("dailyPropertyCount").textContent = state.dailyError ? "--" : number(rows.length);
+  el("dailyCoverageLabel").textContent = state.dailyError
+    ? "Daily API unavailable"
+    : `${number(hotels.size)} propert${hotels.size === 1 ? "y" : "ies"}`;
+
+  const headers = ["Property"];
+  if (state.dailyDays > 1) headers.push("Date");
+  headers.push("Status", "Rooms sold", "Occupancy", "ADR", "RevPAR", "Rooms revenue");
+  el("dailyTableHead").replaceChildren(...headers.map((label) => {
+    const th = document.createElement("th"); th.scope = "col"; th.textContent = label; return th;
+  }));
+
+  const rank = {bad: 0, watch: 1, "no-data": 2, good: 3};
+  const sorted = [...rows].sort((a, b) =>
+    b.date.localeCompare(a.date) ||
+    rank[dailySignal(a)] - rank[dailySignal(b)] ||
+    Number(a.rooms_revenue_vs_forecast ?? Infinity) - Number(b.rooms_revenue_vs_forecast ?? Infinity) ||
+    a.hotel_name.localeCompare(b.hotel_name)
+  );
+  el("dailyTableBody").replaceChildren(...sorted.map((row) => {
+    const tr = document.createElement("tr");
+    tr.className = `daily-row ${dailySignal(row)}`;
+    const hotelCell = document.createElement("td");
+    const hotelButton = document.createElement("button");
+    hotelButton.type = "button"; hotelButton.className = "daily-hotel";
+    hotelButton.textContent = row.hotel_name;
+    hotelButton.addEventListener("click", () => openDailyDrill(row.hotel_id, row.date));
+    hotelCell.append(hotelButton); tr.append(hotelCell);
+    if (state.dailyDays > 1) {
+      const dateCell = document.createElement("td");
+      dateCell.textContent = new Intl.DateTimeFormat("en", {month: "short", day: "numeric"}).format(parseIsoDate(row.date));
+      tr.append(dateCell);
+    }
+    const statusCell = document.createElement("td");
+    const status = document.createElement("span");
+    const signal = dailySignal(row);
+    status.className = `daily-signal ${signal}`;
+    status.textContent = signal === "bad" ? "Below forecast" : signal === "watch" ? "Below budget" : signal === "good" ? "On track" : "Incomplete";
+    statusCell.append(status); tr.append(statusCell);
+    tr.append(
+      dailyMetricCell(row.actual_occupied_rooms, row.occupied_rooms_vs_forecast, row.occupied_rooms_vs_budget, number, signedNumber),
+      dailyMetricCell(row.actual_occupancy, row.occupancy_vs_forecast, row.occupancy_vs_budget, percent, signedPoints),
+      dailyMetricCell(row.actual_adr, row.adr_vs_forecast, row.adr_vs_budget, money2, signedCurrency),
+      dailyMetricCell(row.actual_revpar, row.revpar_vs_forecast, row.revpar_vs_budget, money2, signedCurrency),
+      dailyMetricCell(row.actual_rooms_revenue, row.rooms_revenue_vs_forecast, row.rooms_revenue_vs_budget, currency, signedCurrency),
+    );
+    return tr;
+  }));
+  el("dailyEmpty").hidden = rows.length > 0;
+}
+
+async function loadDaily() {
+  if (!state.dailyEnd) {
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    state.dailyEnd = localIsoDate(yesterday);
+  }
+  const version = ++state.dailyLoadVersion;
+  const start = shiftIsoDate(state.dailyEnd, -(state.dailyDays - 1));
+  const hotelId = el("hotelSelect").value;
+  const hotelQuery = hotelId ? `&hotel_id=${encodeURIComponent(hotelId)}` : "";
+  el("dailyStatus").textContent = "Loading Daily Pulse.";
+  state.dailyError = null;
+  try {
+    const response = await api(
+      `/api/v1/daily?start=${encodeURIComponent(start)}&end=${encodeURIComponent(state.dailyEnd)}${hotelQuery}`
+    );
+    if (version !== state.dailyLoadVersion) return;
+    state.dailyRows = response.data;
+    state.dailyError = null;
+    renderDaily();
+  } catch (error) {
+    if (version !== state.dailyLoadVersion) return;
+    state.dailyRows = [];
+    state.dailyError = error.message;
+    renderDaily();
+  }
+}
+
+async function openDailyDrill(hotelId, dateText) {
+  const selected = parseIsoDate(dateText);
+  state.dailyDrillHotelId = hotelId;
+  state.dailyDrillYear = selected.getFullYear();
+  state.dailyDrillMonth = selected.getMonth() + 1;
+  const hotel = state.hotels.find((candidate) => candidate.hotel_id === hotelId);
+  el("dailyDrillHotel").textContent = hotel?.hotel_name || "Hotel daily detail";
+  if (!el("dailyDrillDialog").open) el("dailyDrillDialog").showModal();
+  const url = new URL(window.location.href);
+  url.searchParams.set("view", "daily");
+  url.searchParams.set("daily_hotel_id", String(hotelId));
+  url.searchParams.set("date", dateText);
+  window.history.replaceState({}, "", url);
+  await loadDailyDrill();
+}
+
+async function loadDailyDrill() {
+  const start = `${state.dailyDrillYear}-${String(state.dailyDrillMonth).padStart(2, "0")}-01`;
+  const endDate = new Date(state.dailyDrillYear, state.dailyDrillMonth, 0);
+  const end = localIsoDate(endDate);
+  el("dailyDrillPeriod").textContent = "Loading month detail.";
+  el("dailyMonthGrid").textContent = "Loading daily room facts.";
+  try {
+    const response = await api(
+      `/api/v1/daily?start=${start}&end=${end}&hotel_id=${state.dailyDrillHotelId}`
+    );
+    state.dailyDrillRows = response.data;
+    renderDailyDrill();
+  } catch (error) {
+    state.dailyDrillRows = [];
+    el("dailyDrillPeriod").textContent = error.message;
+    el("dailyMonthGrid").textContent = error.message;
+  }
+}
+
+function renderDailyDrill() {
+  const monthDate = new Date(state.dailyDrillYear, state.dailyDrillMonth - 1, 1);
+  const daysInMonth = new Date(state.dailyDrillYear, state.dailyDrillMonth, 0).getDate();
+  const monthLabel = new Intl.DateTimeFormat("en", {month: "long", year: "numeric"}).format(monthDate);
+  el("dailyDrillPeriod").textContent = `${monthLabel} room performance`;
+  const byDate = new Map(state.dailyDrillRows.map((row) => [row.date, row]));
+  const cells = [];
+  for (let index = 0; index < monthDate.getDay(); index += 1) {
+    const blank = document.createElement("span"); blank.className = "daily-day blank"; cells.push(blank);
+  }
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const dateText = `${state.dailyDrillYear}-${String(state.dailyDrillMonth).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    const row = byDate.get(dateText);
+    const card = document.createElement("article");
+    card.className = `daily-day ${row ? dailySignal(row) : "empty"}`;
+    const dayLabel = document.createElement("strong"); dayLabel.textContent = String(day); card.append(dayLabel);
+    if (!row) {
+      const empty = document.createElement("span"); empty.textContent = "No loaded data"; card.append(empty);
+    } else {
+      const rooms = document.createElement("span"); rooms.textContent = `${number(row.actual_occupied_rooms)} rooms of ${number(row.actual_available_rooms)}`;
+      const rate = document.createElement("span"); rate.textContent = `${percent(row.actual_occupancy)} occ | ${money2(row.actual_adr)} ADR`;
+      const revenue = document.createElement("span"); revenue.textContent = `${currency(row.actual_rooms_revenue)} revenue`;
+      const variance = document.createElement("small");
+      variance.textContent = `Fcst ${signedNumber(row.occupied_rooms_vs_forecast)} rooms | ${signedCurrency(row.rooms_revenue_vs_forecast)}`;
+      variance.className = Number(row.rooms_revenue_vs_forecast) >= 0 ? "positive" : "negative";
+      card.append(rooms, rate, revenue, variance);
+    }
+    cells.push(card);
+  }
+  el("dailyMonthGrid").replaceChildren(...cells);
+  const url = new URL(window.location.href);
+  url.searchParams.set("date", `${state.dailyDrillYear}-${String(state.dailyDrillMonth).padStart(2, "0")}-01`);
+  window.history.replaceState({}, "", url);
 }
 
 async function loadDashboard() {
@@ -536,21 +755,56 @@ function renderHotelDetail() {
 
 function render() { renderBasis(); renderSummary(); renderTrend(); renderTable(); }
 
-document.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => {
+const viewCopy = {
+  daily: ["Daily operating pulse", "Last night's rooms", "Rooms sold, rate, and revenue against the prior-day forecast and budget."],
+  outlook: ["Monthly financial outlook", "Hotel by month", "Revenue and GOP outlook across every active hotel."],
+  pace: ["Forward demand", "Booking pace", "On-the-books rooms and revenue across comparable snapshots."],
+  scorecard: ["Balanced scorecard", "Portfolio performance", "Financial, market, and guest results for one reporting month."],
+  cpor: ["Monthly cost detail", "Cost per occupied room", "Rooms expense performance against budget and prior year."],
+  labor: ["Monthly labor detail", "Rooms labor", "Labor cost per occupied room against budget and prior year."],
+  data: ["Monthly source detail", "Scorecard inputs", "Current, actual, budget, and forecast values by property."],
+};
+
+function activateView(button, updateUrl = true) {
   state.view = button.dataset.view;
   state.exceptionsOnly = false;
   el("exceptionsButton").setAttribute("aria-pressed", "false");
   document.querySelectorAll("[data-view]").forEach((tab) => tab.setAttribute("aria-selected", String(tab === button)));
+  const [eyebrow, title, copy] = viewCopy[state.view];
+  el("pageEyebrow").textContent = eyebrow;
+  el("pageTitle").textContent = title;
+  el("heroCopy").textContent = copy;
+  const dailySelected = state.view === "daily";
   const paceSelected = state.view === "pace";
   const outlookSelected = state.view === "outlook";
-  const specialView = paceSelected || outlookSelected;
+  const specialView = dailySelected || paceSelected || outlookSelected;
   document.querySelectorAll(".monthly-content").forEach((node) => { node.hidden = specialView; });
+  el("dailyPanel").hidden = !dailySelected;
   el("pacePanel").hidden = !paceSelected;
   el("outlookPanel").hidden = !outlookSelected;
   el("periodFilter").hidden = specialView;
-  if (paceSelected) setupPace();
+  if (updateUrl) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", state.view);
+    window.history.replaceState({}, "", url);
+  }
+  if (dailySelected) loadDaily();
+  else if (paceSelected) setupPace();
   else if (outlookSelected) setupOutlook();
-  else renderTable();
+  else loadDashboard();
+}
+
+document.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => activateView(button)));
+document.querySelectorAll("[data-daily-days]").forEach((button) => button.addEventListener("click", () => {
+  state.dailyDays = Number(button.dataset.dailyDays);
+  document.querySelectorAll("[data-daily-days]").forEach((candidate) => {
+    candidate.setAttribute("aria-pressed", String(candidate === button));
+  });
+  const url = new URL(window.location.href);
+  url.searchParams.set("view", "daily");
+  url.searchParams.set("days", String(state.dailyDays));
+  window.history.replaceState({}, "", url);
+  loadDaily();
 }));
 el("exceptionsButton").addEventListener("click", () => {
   state.exceptionsOnly = !state.exceptionsOnly;
@@ -559,12 +813,14 @@ el("exceptionsButton").addEventListener("click", () => {
 });
 el("periodSelect").addEventListener("change", loadDashboard);
 el("hotelSelect").addEventListener("change", () => {
-  if (state.view === "pace") loadPace();
+  if (state.view === "daily") loadDaily();
+  else if (state.view === "pace") loadPace();
   else if (state.view === "outlook") loadOutlook();
   else loadDashboard();
 });
 el("refreshButton").addEventListener("click", () => {
-  if (state.view === "pace") loadPace();
+  if (state.view === "daily") loadDaily();
+  else if (state.view === "pace") loadPace();
   else if (state.view === "outlook") loadOutlook();
   else loadDashboard();
 });
@@ -587,13 +843,29 @@ el("closeHotelDetail").addEventListener("click", () => {
   url.searchParams.delete("month");
   window.history.replaceState({}, "", url);
 });
+el("closeDailyDrill").addEventListener("click", () => {
+  el("dailyDrillDialog").close();
+  const url = new URL(window.location.href);
+  url.searchParams.delete("daily_hotel_id");
+  url.searchParams.delete("date");
+  window.history.replaceState({}, "", url);
+});
+function shiftDailyDrillMonth(offset) {
+  const next = new Date(state.dailyDrillYear, state.dailyDrillMonth - 1 + offset, 1);
+  state.dailyDrillYear = next.getFullYear();
+  state.dailyDrillMonth = next.getMonth() + 1;
+  loadDailyDrill();
+}
+el("dailyDrillPrevious").addEventListener("click", () => shiftDailyDrillMonth(-1));
+el("dailyDrillNext").addEventListener("click", () => shiftDailyDrillMonth(1));
 const authButton = el("authButton");
 if (authButton) authButton.addEventListener("click", () => el("authDialog").showModal());
 el("cancelAuth").addEventListener("click", () => el("authDialog").close());
 el("authForm").addEventListener("submit", (event) => {
   event.preventDefault(); state.token = el("tokenInput").value.trim();
   sessionStorage.setItem("wrightbiToken", state.token); el("authDialog").close();
-  if (state.view === "pace") setupPace();
+  if (state.view === "daily") loadDaily();
+  else if (state.view === "pace") setupPace();
   else if (state.view === "outlook") loadOutlook();
   else loadDashboard();
 });
@@ -602,14 +874,28 @@ Promise.all([api("/api/v1/periods"), api("/api/v1/hotels")]).then(([periods, hot
   state.periods = periods.data; state.hotels = hotels.data; populateFilters();
   const params = new URLSearchParams(window.location.search);
   const requestedView = params.get("view");
-  if (["pace", "outlook"].includes(requestedView)) {
-    document.querySelector(`[data-view="${requestedView}"]`).click();
+  const allowedViews = ["daily", "scorecard", "outlook", "cpor", "labor", "data", "pace"];
+  const initialView = allowedViews.includes(requestedView) ? requestedView : "daily";
+  if (initialView === "daily") {
+    const days = Number(params.get("days"));
+    if ([1, 3, 7].includes(days)) state.dailyDays = days;
+    document.querySelectorAll("[data-daily-days]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.dailyDays) === state.dailyDays));
+    });
+  }
+  activateView(document.querySelector(`[data-view="${initialView}"]`), false);
+  if (initialView === "outlook") {
     const hotelId = Number(params.get("hotel_id"));
     const month = Number(params.get("month"));
-    if (requestedView === "outlook" && Number.isInteger(hotelId) && hotelId > 0) {
+    if (Number.isInteger(hotelId) && hotelId > 0) {
       openHotelDetail(hotelId, Number.isInteger(month) && month >= 1 && month <= 12 ? month : state.outlookStartMonth);
     }
-  } else {
-    loadDashboard();
+  }
+  if (initialView === "daily") {
+    const hotelId = Number(params.get("daily_hotel_id"));
+    const dateText = params.get("date");
+    if (Number.isInteger(hotelId) && hotelId > 0 && /^\d{4}-\d{2}-\d{2}$/.test(dateText || "")) {
+      openDailyDrill(hotelId, dateText);
+    }
   }
 }).catch((error) => { el("basisText").textContent = error.message; });
