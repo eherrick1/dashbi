@@ -17,7 +17,7 @@
       </a>
       <div class="topbar-actions">
         <span class="system-status"><i aria-hidden="true"></i> Local data store</span>
-        {% if auth_enabled %}<button class="quiet-button" id="authButton" type="button"><span class="wide-label">API access</span><span class="compact-label">API</span></button>{% endif %}
+        {% if auth_enabled %}<button class="quiet-button" id="authButton" type="button"><span class="wide-label">Sign in</span><span class="compact-label">Sign in</span></button>{% endif %}
       </div>
     </header>
 
@@ -236,10 +236,10 @@
 
   <dialog id="authDialog">
     <form method="dialog" id="authForm">
-      <p class="eyebrow">Protected API</p>
-      <h2>Enter the admin token</h2>
-      <p>The token stays in this browser tab and is sent only with API requests.</p>
-      <label>Bearer token<input id="tokenInput" type="password" autocomplete="current-password"></label>
+      <p class="eyebrow">Protected dashboard</p>
+      <h2>Enter the dashboard password</h2>
+      <p>You only need to do this once per device. This browser will remember it.</p>
+      <label>Password<input id="tokenInput" type="password" autocomplete="current-password"></label>
       <div class="dialog-actions">
         <button class="quiet-button" value="cancel" type="button" id="cancelAuth">Cancel</button>
         <button class="primary-button" value="default" type="submit">Continue</button>
