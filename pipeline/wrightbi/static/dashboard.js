@@ -1,6 +1,6 @@
 const state = {
   periods: [], hotels: [], rows: [], history: [], view: "daily",
-  exceptionsOnly: false, token: sessionStorage.getItem("wrightbiToken") || "",
+  exceptionsOnly: false, token: localStorage.getItem("wrightbiToken") || sessionStorage.getItem("wrightbiToken") || "",
   loadVersion: 0, paceSnapshots: [], paceRows: [],
   outlookRows: [], outlookHorizon: "month", outlookStartMonth: null,
   outlookYear: null, detailRows: [], detailHotelId: null, detailMonth: null,
@@ -1249,7 +1249,7 @@ if (authButton) authButton.addEventListener("click", () => el("authDialog").show
 el("cancelAuth").addEventListener("click", () => el("authDialog").close());
 el("authForm").addEventListener("submit", (event) => {
   event.preventDefault(); state.token = el("tokenInput").value.trim();
-  sessionStorage.setItem("wrightbiToken", state.token); el("authDialog").close();
+  localStorage.setItem("wrightbiToken", state.token); sessionStorage.removeItem("wrightbiToken"); el("authDialog").close();
   if (state.view === "daily") loadDaily();
   else if (state.view === "pace") setupPace();
   else if (state.view === "outlook") loadOutlook();
