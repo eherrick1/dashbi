@@ -168,6 +168,45 @@ tbody tr:hover td { background: #f7fbfa; }
 .daily-day.empty span { color: var(--muted); }
 .daily-day small { margin-top: 8px; font-size: 9px; line-height: 1.35; }
 
+.cpor-workspace { padding-top: 10px; }
+.cpor-header { display: flex; align-items: end; justify-content: space-between; gap: 28px; padding: 10px 0 18px; }
+.cpor-header > div:first-child > p:last-child { max-width: 650px; margin: 7px 0 0; color: var(--muted); }
+.cpor-period-controls { display: flex; align-items: end; gap: 8px; }
+.cpor-period-controls select { min-width: 112px; }
+.cpor-picker { padding: 17px; border: 1px solid var(--line); border-radius: 12px; background: white; box-shadow: var(--shadow); }
+.cpor-picker-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.cpor-picker h3 { margin: 0; font: 600 20px Georgia, serif; }
+.cpor-catalog-mode { height: 38px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: #edf1ef; display: flex; }
+.cpor-catalog-mode button { padding: 0 14px; border: 0; border-radius: 5px; color: var(--muted); background: transparent; font-size: 11px; }
+.cpor-catalog-mode button[aria-pressed="true"] { color: var(--ink); background: white; box-shadow: 0 1px 4px rgba(20,50,55,.12); font-weight: 750; }
+.cpor-search { display: block; margin-top: 12px; }
+.cpor-search input { width: 100%; min-width: 0; }
+.cpor-selected { min-height: 36px; margin-top: 10px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cpor-chip { padding: 6px 8px; border: 1px solid #b9d9d3; border-radius: 999px; color: #176b60; background: var(--teal-soft); font-size: 10px; font-weight: 750; }
+.cpor-chip small { margin-left: 4px; color: #487a74; }
+.cpor-chip button { margin-left: 7px; padding: 0; border: 0; color: inherit; background: transparent; font-weight: 900; }
+.cpor-guard { margin-top: 8px; padding: 8px 10px; border-left: 3px solid var(--gold); color: #745b29; background: #fbf6e9; font-size: 11px; }
+.cpor-guard.error { border-color: var(--red); color: #813d38; background: var(--red-soft); }
+.cpor-catalog-status { margin: 9px 0 7px; color: var(--muted); font-size: 10px; }
+.cpor-catalog { max-height: 250px; overflow: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.cpor-item { min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: #fbfcfb; text-align: left; }
+.cpor-item:hover { border-color: var(--teal); }
+.cpor-item[aria-pressed="true"] { border-color: var(--teal); color: #176b60; background: var(--teal-soft); }
+.cpor-item strong, .cpor-item small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cpor-item strong { font-size: 10px; }
+.cpor-item small { margin-top: 2px; color: var(--muted); font-size: 8px; }
+.cpor-item .total-label { display: inline-block; margin-left: 5px; padding: 1px 4px; border-radius: 3px; color: #745b29; background: #f4e7c7; font-size: 7px; text-transform: uppercase; }
+.cpor-results-status { margin: 12px 0; color: var(--muted); font-size: 12px; }
+.cpor-results { margin-top: 0; }
+.cpor-scroll { max-height: calc(100vh - 410px); }
+.cpor-table th { position: sticky; top: 0; z-index: 2; }
+.cpor-table th:first-child { z-index: 3; }
+.cpor-table td { padding: 10px 12px; }
+.cpor-hotel { padding: 6px 0; border: 0; color: var(--ink); background: transparent; font-weight: 750; text-align: left; }
+.cpor-hotel:hover { color: var(--teal); text-decoration: underline; }
+.cpor-availability { display: inline-flex; padding: 3px 6px; border-radius: 999px; color: #176b60; background: var(--teal-soft); font-size: 8px; font-weight: 800; text-transform: uppercase; }
+.cpor-availability.missing { color: var(--red); background: var(--red-soft); }
+
 .outlook-workspace { padding-top: 10px; }
 .outlook-header { display: flex; align-items: end; justify-content: space-between; gap: 28px; padding: 10px 0 18px; }
 .outlook-header > div:first-child > p:last-child { margin: 7px 0 0; color: var(--muted); }
@@ -261,6 +300,9 @@ dialog label, dialog input { width: 100%; }
   .outlook-header { align-items: stretch; flex-direction: column; }
   .outlook-controls { align-items: stretch; }
   .daily-header { align-items: stretch; flex-direction: column; }
+  .cpor-header { align-items: stretch; flex-direction: column; }
+  .cpor-period-controls { align-items: stretch; }
+  .cpor-catalog { grid-template-columns: 1fr 1fr; }
   .detail-values { grid-template-columns: 1fr 1fr; }
   .detail-context { grid-template-columns: 1fr 1fr; }
   .detail-context article:nth-child(2) { border-right: 0; }
@@ -300,6 +342,12 @@ dialog label, dialog input { width: 100%; }
   .daily-window button { flex: 1; }
   .daily-drill-nav { align-items: stretch; flex-wrap: wrap; }
   .daily-drill-nav p { width: 100%; order: -1; }
+  .cpor-period-controls { flex-direction: column; }
+  .cpor-period-controls label, .cpor-period-controls select, .cpor-period-controls .primary-button { width: 100%; }
+  .cpor-picker-heading { align-items: stretch; flex-direction: column; }
+  .cpor-catalog-mode { width: 100%; }
+  .cpor-catalog-mode button { flex: 1; }
+  .cpor-catalog { grid-template-columns: 1fr; }
   .outlook-controls label, .outlook-controls select { width: 100%; }
   .outlook-horizons { width: 100%; overflow-x: auto; }
   .outlook-horizons button { flex: 1; white-space: nowrap; }

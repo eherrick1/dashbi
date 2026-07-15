@@ -96,9 +96,9 @@ See DEVLOG 2026-07-14.
 1. DAILY-PULSE backend (DONE 2026-07-15)
 2. DAILY-PULSE frontend (DONE 2026-07-15)
 3. HOTEL-WORKSPACE (DONE 2026-07-15)
-4. CPOR-EXPLORER (next; UI only, backend is done)
+4. CPOR-EXPLORER (DONE 2026-07-15)
 5. STR-WEEKLY-TAB (blocked until the revenue manager's tool arrives; design follows it)
-6. SCHEDULER
+6. SCHEDULER (next while STR-WEEKLY-TAB remains blocked)
 7. HOSTING
 
 HE-ACCESS stays externally blocked. CONTEXT-NOTES and MCP-LAYER are stage two.
@@ -142,16 +142,19 @@ not an agent task.
 - **Done when:** weekly index performance and trend lines are visible per hotel
   and portfolio-wide, and the tab reads only from the query layer.
 
-### CPOR-EXPLORER - Selectable line-item CPOR - TODO (backend checkpoint complete)
+### CPOR-EXPLORER - Selectable line-item CPOR - DONE
 - **Goal:** restore flexible cost selection with safe item-tag identity and hotel
   comparisons.
 - **Scope:** add the item catalog and selectable CPOR query contract, prevent total and
   component double counting, expose the read API, and connect the approved mock UI.
 - **Depends on:** QUERY-LAYER, FRONTEND.
-- **Checkpoint:** `query.cpor_items`, `query.cpor`, `/api/v1/cpor/items`, and
-  `/api/v1/cpor` are implemented and tested. The catalog has 803 amount-bearing live
-  item tags. Multi-month math is weighted as summed costs divided by summed rooms.
-  The production HTML, CSS, and JavaScript explorer is the next task.
+- **Completion checkpoint:** the catalog and CPOR endpoints plus the production HTML,
+  CSS, and JavaScript explorer are complete. Users can switch between nine curated
+  favorites and the full searchable live catalog, combine safe item tags, compare a
+  contiguous weighted period across all active hotels, filter one hotel, and open the
+  shared hotel workspace without losing CPOR state. Total items must stand alone and
+  incomplete item or room ranges return unavailable values. JavaScript syntax,
+  Python compilation, all 51 tests, and live desktop and responsive Chrome checks pass.
 - **Done when:** users can search and combine approved financial items and compare all
   active hotels against budget and prior year.
 

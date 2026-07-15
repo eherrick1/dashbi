@@ -9,6 +9,9 @@ const state = {
   dailyRows: [], dailyDays: 1, dailyEnd: null, dailyLoadVersion: 0, dailyError: null,
   dailyDrillRows: [], dailyDrillHotelId: null,
   dailyDrillYear: null, dailyDrillMonth: null,
+  cporItems: [], cporCatalogYear: null, cporSelected: [], cporRows: [],
+  cporShowAll: false, cporYear: null, cporStartMonth: null, cporEndMonth: null,
+  cporLoadVersion: 0,
 };
 
 const el = (id) => document.getElementById(id);
@@ -19,6 +22,7 @@ const percent = (value) => value == null ? "--" : Number(value).toLocaleString("
 const money2 = (value) => value == null ? "--" : Number(value).toLocaleString("en-US", {style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2});
 const signedNumber = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${number(value)}`;
 const signedCurrency = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${currency(value)}`;
+const signedMoney2 = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${money2(value)}`;
 const signedPercent = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${percent(value)}`;
 const signedSourcePercent = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${number(value, 1)}%`;
 const signedPoints = (value) => value == null ? "--" : `${Number(value) > 0 ? "+" : ""}${number(Number(value) * 100, 1)} pts`;
@@ -285,6 +289,248 @@ function renderDailyDrill() {
   const url = new URL(window.location.href);
   url.searchParams.set("date", `${state.dailyDrillYear}-${String(state.dailyDrillMonth).padStart(2, "0")}-01`);
   window.history.replaceState({}, "", url);
+}
+
+function defaultCporMonth(year) {
+  const today = new Date();
+  const months = state.periods.filter((period) => period.year === year).map((period) => period.month);
+  if (year === today.getFullYear() && months.includes(today.getMonth() + 1)) return today.getMonth() + 1;
+  return months.length ? Math.max(...months) : 1;
+}
+
+function setupCporControls() {
+  const years = [...new Set(state.periods.map((period) => period.year))].sort((a, b) => b - a);
+  if (state.cporYear == null || !years.includes(state.cporYear)) {
+    state.cporYear = years.includes(new Date().getFullYear()) ? new Date().getFullYear() : years[0];
+  }
+  if (state.cporStartMonth == null) state.cporStartMonth = defaultCporMonth(state.cporYear);
+  if (state.cporEndMonth == null) state.cporEndMonth = state.cporStartMonth;
+  if (!el("cporYear").options.length) {
+    el("cporYear").replaceChildren(...years.map((year) => {
+      const option = document.createElement("option"); option.value = year; option.textContent = year; return option;
+    }));
+    [el("cporStartMonth"), el("cporEndMonth")].forEach((select) => {
+      select.replaceChildren(...Array.from({length: 12}, (_, index) => {
+        const option = document.createElement("option"); option.value = index + 1;
+        option.textContent = monthName(index + 1); return option;
+      }));
+    });
+  }
+  el("cporYear").value = String(state.cporYear);
+  el("cporStartMonth").value = String(state.cporStartMonth);
+  el("cporEndMonth").value = String(state.cporEndMonth);
+}
+
+function setCporGuard(message = "A total item must stand alone to prevent double counting.", error = false) {
+  el("cporGuard").textContent = message;
+  el("cporGuard").classList.toggle("error", error);
+}
+
+function selectedCporItems() {
+  const selected = new Set(state.cporSelected);
+  return state.cporItems.filter((item) => selected.has(item.item_tag));
+}
+
+function markCporSelectionChanged() {
+  state.cporRows = [];
+  renderCporResults();
+  el("cporResultsStatus").textContent = state.cporSelected.length
+    ? "Selection changed. Select Compare to refresh hotel results."
+    : "Choose at least one item.";
+}
+
+function renderCporPicker() {
+  const selected = new Set(state.cporSelected);
+  const selectedItems = selectedCporItems();
+  if (selectedItems.length) {
+    el("cporSelected").replaceChildren(...selectedItems.map((item) => {
+      const chip = document.createElement("span"); chip.className = "cpor-chip";
+      chip.append(document.createTextNode(item.display_name));
+      const tag = document.createElement("small"); tag.textContent = item.item_tag; chip.append(tag);
+      const remove = document.createElement("button"); remove.type = "button";
+      remove.setAttribute("aria-label", `Remove ${item.display_name}`); remove.textContent = "×";
+      remove.addEventListener("click", () => {
+        state.cporSelected = state.cporSelected.filter((value) => value !== item.item_tag);
+        setCporGuard(); renderCporPicker(); markCporSelectionChanged();
+      });
+      chip.append(remove); return chip;
+    }));
+  } else {
+    const empty = document.createElement("span"); empty.className = "cpor-catalog-status";
+    empty.textContent = "No items selected."; el("cporSelected").replaceChildren(empty);
+  }
+
+  const term = el("cporItemSearch").value.trim().toLowerCase();
+  const available = state.cporItems.filter((item) => {
+    if (!state.cporShowAll && !item.is_favorite) return false;
+    const haystack = `${item.display_name} ${item.description || ""} ${item.item_tag}`.toLowerCase();
+    return !term || haystack.includes(term);
+  });
+  const visible = available.slice(0, 120);
+  const modeLabel = state.cporShowAll ? "all amount-bearing items" : "curated favorites";
+  el("cporCatalogStatus").textContent = available.length > visible.length
+    ? `Showing the first ${visible.length} of ${available.length} matching ${modeLabel}. Refine the search to reach any item.`
+    : `Showing ${visible.length} matching ${modeLabel}.`;
+  el("cporCatalog").replaceChildren(...visible.map((item) => {
+    const button = document.createElement("button"); button.type = "button";
+    button.className = "cpor-item"; button.setAttribute("aria-pressed", String(selected.has(item.item_tag)));
+    const name = document.createElement("strong"); name.textContent = item.display_name;
+    if (item.is_total) {
+      const total = document.createElement("span"); total.className = "total-label"; total.textContent = "Total"; name.append(total);
+    }
+    const detail = document.createElement("small");
+    detail.textContent = `${item.item_tag} | ${number(item.hotel_count)} hotels`;
+    button.append(name, detail);
+    button.addEventListener("click", () => toggleCporItem(item));
+    return button;
+  }));
+}
+
+function toggleCporItem(item) {
+  if (state.cporSelected.includes(item.item_tag)) {
+    state.cporSelected = state.cporSelected.filter((tag) => tag !== item.item_tag);
+    setCporGuard(); renderCporPicker(); markCporSelectionChanged(); return;
+  }
+  const selectedItems = selectedCporItems();
+  if (item.is_total && selectedItems.length) {
+    setCporGuard("Remove the selected item before choosing a total. A total must stand alone.", true);
+    return;
+  }
+  if (selectedItems.some((selected) => selected.is_total)) {
+    setCporGuard("Remove the selected total before building a multi-item basket.", true);
+    return;
+  }
+  state.cporSelected.push(item.item_tag);
+  setCporGuard(); renderCporPicker(); markCporSelectionChanged();
+}
+
+async function loadCporCatalog() {
+  const year = state.cporYear;
+  el("cporCatalogStatus").textContent = "Loading the item catalog.";
+  try {
+    const response = await api(`/api/v1/cpor/items?year=${year}`);
+    if (year !== state.cporYear) return;
+    state.cporItems = response.data;
+    state.cporCatalogYear = year;
+    const valid = new Set(state.cporItems.map((item) => item.item_tag));
+    state.cporSelected = [...new Set(state.cporSelected.filter((tag) => valid.has(tag)))];
+    const selectedItems = selectedCporItems();
+    if (selectedItems.some((item) => item.is_total) && selectedItems.length > 1) {
+      state.cporSelected = [selectedItems.find((item) => item.is_total).item_tag];
+      setCporGuard("The bookmark combined a total with other items. Only the total was retained.", true);
+    } else if (!state.cporSelected.length) {
+      const defaultItem = state.cporItems.find((item) => item.item_tag === "TOTRMEX") ||
+        state.cporItems.find((item) => item.is_favorite);
+      if (defaultItem) state.cporSelected = [defaultItem.item_tag];
+      setCporGuard();
+    }
+    renderCporPicker();
+    loadCpor();
+  } catch (error) {
+    state.cporItems = [];
+    el("cporCatalogStatus").textContent = error.message;
+  }
+}
+
+function setupCpor() {
+  setupCporControls();
+  document.querySelectorAll("[data-cpor-catalog]").forEach((button) => {
+    button.setAttribute("aria-pressed", String((button.dataset.cporCatalog === "all") === state.cporShowAll));
+  });
+  if (state.cporCatalogYear !== state.cporYear) loadCporCatalog();
+  else { renderCporPicker(); loadCpor(); }
+}
+
+function updateCporUrl() {
+  const url = new URL(window.location.href);
+  url.searchParams.set("view", "cpor");
+  url.searchParams.set("year", String(state.cporYear));
+  url.searchParams.set("start_month", String(state.cporStartMonth));
+  url.searchParams.set("end_month", String(state.cporEndMonth));
+  url.searchParams.set("catalog", state.cporShowAll ? "all" : "favorites");
+  url.searchParams.delete("item_tag");
+  url.searchParams.delete("workspace_hotel_id");
+  url.searchParams.delete("month");
+  url.searchParams.delete("from_month");
+  url.searchParams.delete("through_month");
+  state.cporSelected.forEach((tag) => url.searchParams.append("item_tag", tag));
+  const hotelId = el("hotelSelect").value;
+  if (hotelId) url.searchParams.set("hotel_id", hotelId); else url.searchParams.delete("hotel_id");
+  window.history.replaceState({}, "", url);
+}
+
+async function loadCpor() {
+  state.cporStartMonth = Number(el("cporStartMonth").value || state.cporStartMonth);
+  state.cporEndMonth = Number(el("cporEndMonth").value || state.cporEndMonth);
+  if (!state.cporSelected.length) {
+    state.cporRows = []; renderCporResults();
+    el("cporResultsStatus").textContent = "Choose at least one item."; return;
+  }
+  if (state.cporEndMonth < state.cporStartMonth) {
+    el("cporResultsStatus").textContent = "Through month must be on or after From month."; return;
+  }
+  updateCporUrl();
+  const version = ++state.cporLoadVersion;
+  el("cporResultsStatus").textContent = "Loading weighted CPOR comparison.";
+  const tags = state.cporSelected.map((tag) => `&item_tag=${encodeURIComponent(tag)}`).join("");
+  const hotelId = el("hotelSelect").value;
+  const hotelQuery = hotelId ? `&hotel_id=${encodeURIComponent(hotelId)}` : "";
+  try {
+    const response = await api(
+      `/api/v1/cpor?year=${state.cporYear}&start_month=${state.cporStartMonth}` +
+      `&end_month=${state.cporEndMonth}${tags}${hotelQuery}`
+    );
+    if (version !== state.cporLoadVersion) return;
+    state.cporRows = response.data;
+    renderCporResults();
+    const basis = response.meta.data_basis === "mixed" ? "Mixed actual and forecast" :
+      response.meta.data_basis === "actual" ? "Certified actual" : "Primary forecast";
+    el("cporResultsStatus").textContent =
+      `${selectedCporItems().map((item) => item.display_name).join(" + ")} | ` +
+      `${monthName(state.cporStartMonth)} through ${monthName(state.cporEndMonth)} ${state.cporYear} | ` +
+      `${basis} | CPOR uses summed cost divided by summed occupied rooms.`;
+  } catch (error) {
+    if (version !== state.cporLoadVersion) return;
+    state.cporRows = []; renderCporResults(); el("cporResultsStatus").textContent = error.message;
+  }
+}
+
+function renderCporResults() {
+  const headers = [
+    "Property", "Coverage", "Current $", "Current CPOR", "Budget $", "Budget CPOR",
+    "Variance $", "Variance CPOR", "Prior year CPOR", "Occupied rooms",
+  ];
+  el("cporTableHead").replaceChildren(...headers.map((label) => {
+    const th = document.createElement("th"); th.scope = "col"; th.textContent = label; return th;
+  }));
+  const sorted = [...state.cporRows].sort((a, b) =>
+    Number(b.cpor_variance ?? -Infinity) - Number(a.cpor_variance ?? -Infinity) ||
+    a.hotel_name.localeCompare(b.hotel_name)
+  );
+  el("cporTableBody").replaceChildren(...sorted.map((row) => {
+    const tr = document.createElement("tr");
+    const hotelCell = document.createElement("td");
+    const hotelButton = document.createElement("button"); hotelButton.type = "button";
+    hotelButton.className = "cpor-hotel"; hotelButton.textContent = row.hotel_name;
+    hotelButton.addEventListener("click", () => {
+      state.outlookYear = state.cporYear;
+      openHotelDetail(row.hotel_id, state.cporEndMonth, state.cporStartMonth, state.cporEndMonth);
+    });
+    hotelCell.append(hotelButton); tr.append(hotelCell);
+    const coverageCell = document.createElement("td");
+    const coverage = document.createElement("span");
+    const complete = row.current_complete && row.budget_complete && row.prior_year_complete;
+    coverage.className = `cpor-availability${complete ? "" : " missing"}`;
+    coverage.textContent = complete ? "Complete" : "Missing input";
+    coverageCell.append(coverage); tr.append(coverageCell);
+    [
+      currency(row.current_cost), money2(row.current_cpor), currency(row.budget_cost),
+      money2(row.budget_cpor), signedCurrency(row.cost_variance), signedMoney2(row.cpor_variance),
+      money2(row.prior_year_cpor), number(row.current_rooms),
+    ].forEach((value) => { const td = document.createElement("td"); td.textContent = value; tr.append(td); });
+    return tr;
+  }));
+  el("cporEmpty").hidden = sorted.length > 0;
 }
 
 async function loadDashboard() {
@@ -697,9 +943,14 @@ function setupDetailRangeControls() {
 
 function updateHotelDetailUrl() {
   const url = new URL(window.location.href);
-  url.searchParams.set("view", "outlook");
+  url.searchParams.set("view", state.view);
   url.searchParams.set("year", String(state.outlookYear));
-  url.searchParams.set("hotel_id", String(state.detailHotelId));
+  if (state.view === "cpor") {
+    url.searchParams.set("workspace_hotel_id", String(state.detailHotelId));
+  } else {
+    url.searchParams.set("hotel_id", String(state.detailHotelId));
+    url.searchParams.delete("workspace_hotel_id");
+  }
   url.searchParams.set("month", String(state.detailMonth));
   url.searchParams.set("from_month", String(state.detailFromMonth));
   url.searchParams.set("through_month", String(state.detailThroughMonth));
@@ -871,9 +1122,11 @@ function activateView(button, updateUrl = true) {
   const dailySelected = state.view === "daily";
   const paceSelected = state.view === "pace";
   const outlookSelected = state.view === "outlook";
-  const specialView = dailySelected || paceSelected || outlookSelected;
+  const cporSelected = state.view === "cpor";
+  const specialView = dailySelected || paceSelected || outlookSelected || cporSelected;
   document.querySelectorAll(".monthly-content").forEach((node) => { node.hidden = specialView; });
   el("dailyPanel").hidden = !dailySelected;
+  el("cporPanel").hidden = !cporSelected;
   el("pacePanel").hidden = !paceSelected;
   el("outlookPanel").hidden = !outlookSelected;
   el("periodFilter").hidden = specialView;
@@ -885,6 +1138,7 @@ function activateView(button, updateUrl = true) {
   if (dailySelected) loadDaily();
   else if (paceSelected) setupPace();
   else if (outlookSelected) setupOutlook();
+  else if (cporSelected) setupCpor();
   else loadDashboard();
 }
 
@@ -910,12 +1164,14 @@ el("hotelSelect").addEventListener("change", () => {
   if (state.view === "daily") loadDaily();
   else if (state.view === "pace") loadPace();
   else if (state.view === "outlook") loadOutlook();
+  else if (state.view === "cpor") loadCpor();
   else loadDashboard();
 });
 el("refreshButton").addEventListener("click", () => {
   if (state.view === "daily") loadDaily();
   else if (state.view === "pace") loadPace();
   else if (state.view === "outlook") loadOutlook();
+  else if (state.view === "cpor") loadCpor();
   else loadDashboard();
 });
 el("paceLoadButton").addEventListener("click", loadPace);
@@ -929,6 +1185,22 @@ document.querySelectorAll(".outlook-horizons button").forEach((button) => button
     candidate.setAttribute("aria-pressed", String(candidate === button));
   });
   loadOutlook();
+}));
+el("cporLoadButton").addEventListener("click", loadCpor);
+el("cporYear").addEventListener("change", () => {
+  state.cporYear = Number(el("cporYear").value);
+  state.cporStartMonth = defaultCporMonth(state.cporYear);
+  state.cporEndMonth = state.cporStartMonth;
+  setupCporControls();
+  loadCporCatalog();
+});
+el("cporItemSearch").addEventListener("input", renderCporPicker);
+document.querySelectorAll("[data-cpor-catalog]").forEach((button) => button.addEventListener("click", () => {
+  state.cporShowAll = button.dataset.cporCatalog === "all";
+  document.querySelectorAll("[data-cpor-catalog]").forEach((candidate) => {
+    candidate.setAttribute("aria-pressed", String(candidate === button));
+  });
+  renderCporPicker(); updateCporUrl();
 }));
 el("detailRangeLoad").addEventListener("click", () => {
   const fromMonth = Number(el("detailFromMonth").value);
@@ -946,6 +1218,10 @@ el("detailLineSearch").addEventListener("input", renderDetailLineItems);
 el("detailLineMode").addEventListener("change", renderDetailLineItems);
 el("closeHotelDetail").addEventListener("click", () => {
   el("hotelDetailDialog").close();
+  if (state.view === "cpor") {
+    updateCporUrl();
+    return;
+  }
   const url = new URL(window.location.href);
   url.searchParams.delete("hotel_id");
   url.searchParams.delete("month");
@@ -977,6 +1253,7 @@ el("authForm").addEventListener("submit", (event) => {
   if (state.view === "daily") loadDaily();
   else if (state.view === "pace") setupPace();
   else if (state.view === "outlook") loadOutlook();
+  else if (state.view === "cpor") setupCpor();
   else loadDashboard();
 });
 
@@ -990,6 +1267,20 @@ Promise.all([api("/api/v1/periods"), api("/api/v1/hotels")]).then(([periods, hot
     const requestedYear = Number(params.get("year"));
     if (Number.isInteger(requestedYear) && state.periods.some((period) => period.year === requestedYear)) {
       state.outlookYear = requestedYear;
+    }
+  }
+  if (initialView === "cpor") {
+    const year = Number(params.get("year"));
+    const startMonth = Number(params.get("start_month"));
+    const endMonth = Number(params.get("end_month"));
+    if (Number.isInteger(year) && state.periods.some((period) => period.year === year)) state.cporYear = year;
+    if (Number.isInteger(startMonth) && startMonth >= 1 && startMonth <= 12) state.cporStartMonth = startMonth;
+    if (Number.isInteger(endMonth) && endMonth >= (state.cporStartMonth || 1) && endMonth <= 12) state.cporEndMonth = endMonth;
+    state.cporSelected = params.getAll("item_tag").map((tag) => tag.trim().toUpperCase()).filter(Boolean);
+    state.cporShowAll = params.get("catalog") === "all";
+    const hotelId = Number(params.get("hotel_id"));
+    if (Number.isInteger(hotelId) && state.hotels.some((hotel) => hotel.hotel_id === hotelId)) {
+      el("hotelSelect").value = String(hotelId);
     }
   }
   if (initialView === "daily") {
@@ -1013,6 +1304,20 @@ Promise.all([api("/api/v1/periods"), api("/api/v1/hotels")]).then(([periods, hot
       const selectedThrough = Number.isInteger(throughMonth) && throughMonth >= selectedFrom && throughMonth <= 12
         ? throughMonth : selectedFrom;
       openHotelDetail(hotelId, selectedMonth, selectedFrom, selectedThrough);
+    }
+  }
+  if (initialView === "cpor") {
+    const hotelId = Number(params.get("workspace_hotel_id"));
+    const month = Number(params.get("month"));
+    const fromMonth = Number(params.get("from_month"));
+    const throughMonth = Number(params.get("through_month"));
+    if (Number.isInteger(hotelId) && hotelId > 0 && Number.isInteger(month) && month >= 1 && month <= 12) {
+      const selectedFrom = Number.isInteger(fromMonth) && fromMonth >= 1 && fromMonth <= 12
+        ? fromMonth : month;
+      const selectedThrough = Number.isInteger(throughMonth) && throughMonth >= selectedFrom && throughMonth <= 12
+        ? throughMonth : selectedFrom;
+      state.outlookYear = state.cporYear;
+      openHotelDetail(hotelId, month, selectedFrom, selectedThrough);
     }
   }
   if (initialView === "daily") {

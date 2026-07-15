@@ -51,6 +51,9 @@ class ApiTest(unittest.TestCase):
         self.assertIn(b'id="detailFromMonth"', response.data)
         self.assertIn(b'id="detailLineBody"', response.data)
         self.assertIn(b'id="detailRevparIndex"', response.data)
+        self.assertIn(b'id="cporPanel"', response.data)
+        self.assertIn(b'id="cporCatalog"', response.data)
+        self.assertIn(b'id="cporTableBody"', response.data)
         self.assertIn(b"Last night", response.data)
         self.assertNotIn(b'id="authButton"', response.data)
 

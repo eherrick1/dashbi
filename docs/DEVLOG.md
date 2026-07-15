@@ -5,6 +5,40 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ---
 
+## 2026-07-15 (CPOR-EXPLORER complete)
+
+### Flexible weighted cost comparison released
+- Added the production CPOR Explorer with curated favorites, full-catalog search,
+  item-tag selection chips, contiguous month controls, the total-item double-counting
+  guard, optional global hotel filtering, and an all-hotel weighted comparison table.
+  The browser displays API values directly and links each property into the shared
+  hotel workspace.
+- Made current, budget, and prior-year CPOR unavailable when any selected item-month or
+  occupied-room month is missing. This closes the last partial-range ambiguity while
+  preserving weighted `SUM(cost) / SUM(rooms)` math and server-side guardrails.
+- Separated `workspace_hotel_id` from the CPOR `hotel_id` filter in URL state. Opening,
+  refreshing, and closing a hotel workspace now preserves the original comparison and
+  repeated item tags. Live Chrome verified 11-hotel and one-hotel paths, deep-link
+  reopening, safe close behavior, total-item selection blocking, full-catalog search,
+  responsive width, and zero severe console messages.
+- JavaScript syntax, Python compilation, Git whitespace and prose checks, and all 51
+  tests pass. CPOR-EXPLORER is DONE and its shared-file lock is released. The weekly
+  STR tab remains blocked on the owner's design artifact, so SCHEDULER is the next
+  unblocked fixed-order package.
+
+## 2026-07-15 (CPOR-EXPLORER UI in progress)
+
+### Flexible cost comparison claimed by /root
+- Claimed the UI half after HOTEL-WORKSPACE completion in local commit `7082b6f`.
+  The existing catalog and weighted-range `/api/v1/cpor` backend remain the source of
+  truth; the browser will not recalculate CPOR.
+- Scope is the production searchable item picker, curated favorites plus Show all,
+  selected item-tag chips, contiguous period controls, total-item guardrail, all-hotel
+  comparison table, URL state, and links into the shared hotel workspace.
+- Department groupings remain blocked on the owner's P&L mapping artifact and will not
+  be guessed from descriptions. Other agents should not edit the CPOR dashboard panel,
+  JavaScript/CSS, or related shell tests while this lock is active.
+
 ## 2026-07-15 (HOTEL-WORKSPACE complete)
 
 ### Shared monthly investigation view released

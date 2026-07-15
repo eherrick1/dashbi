@@ -7,12 +7,21 @@ noted in each and in `BACKLOG.md`.
 
 ## Current checkpoint: fixed work order, July 15, 2026
 
-### Live coordination checkpoint: HOTEL-WORKSPACE complete, CPOR-EXPLORER next
+### Live coordination checkpoint: CPOR-EXPLORER complete
 
 FIX-PACK is complete in local commit `d61d2dd`. DAILY-PULSE backend is complete and
 committed locally as `dbc0fa5`. DAILY-PULSE frontend is complete. No Daily Pulse
 shared-file lock remains. Its frontend commit is `4a6b122`. HOTEL-WORKSPACE is also
-complete; no shared-file lock remains. CPOR-EXPLORER is next.
+complete in local commit `7082b6f`; no shared-file lock remains.
+
+CPOR-EXPLORER is complete and its shared-file lock is released. The production
+explorer provides curated favorites, full-catalog search, safe repeated item-tag
+selection, contiguous weighted ranges, all-hotel comparison, optional global hotel
+filtering, and links into the shared workspace. Total items must stand alone and
+incomplete item or room ranges return unavailable values. Live Chrome covered
+11-hotel and one-hotel views, selection guardrails, deep-link reopen and close,
+responsive layout, and console output. JavaScript syntax, Python compilation, and all
+51 tests pass.
 
 HOTEL-WORKSPACE is complete and its shared-file lock is released. The contract,
 composite fact index, STR/GSS context, completeness-safe P&L ranges, and shared dialog
@@ -20,7 +29,7 @@ are in place. The optimized Outlook rows reconciled across all 132 live 2026
 hotel-months with zero mismatches; one-hotel workspace reads take about 0.07 seconds.
 Live Chrome covered search, range and month switching, invalid ranges, URL state,
 responsive layout, and console output. JavaScript syntax, Python compilation, and all
-50 tests pass. CPOR-EXPLORER UI is next and must be claimed before edits begin.
+50 tests passed at its checkpoint.
 
 The live contract is confirmed. Use
 `/PS-Handlers/api/DataPortalv3/DailyExtended` with ISO `BD` and `ED`, `dataSetID`, and
@@ -70,13 +79,14 @@ State as of July 15, 2026:
 - Hotel Effectiveness API access carries an added fee that the owner declined. Do not
   scrape the MFA login. Check ProfitSword RevSync or Labor Sync first, then scheduled
   HE report exports. Ticket 844973 matters only if paid API access is reconsidered.
-- 50 tests pass: `python -m pytest -q` from pipeline/.
+- 51 tests pass: `python -m pytest -q` from pipeline/.
 - STR passwords live in pipeline/.env; never commit .env, config.json, the
   database, star files, or transcripts (already gitignored).
 
-FIX-PACK, both DAILY-PULSE layers, and HOTEL-WORKSPACE are complete. Work the remaining
-BACKLOG order exactly: CPOR-EXPLORER UI, then
-STR-WEEKLY-TAB (only if its blocker cleared), then SCHEDULER, then HOSTING.
+FIX-PACK, both DAILY-PULSE layers, HOTEL-WORKSPACE, and CPOR-EXPLORER are complete.
+STR-WEEKLY-TAB remains blocked on the owner's design artifact. Work the remaining
+BACKLOG order exactly: STR-WEEKLY-TAB only if its blocker clears, otherwise SCHEDULER,
+then HOSTING.
 Read docs/DASHBOARD_WORKSHOP.md "Owner direction 2026-07-15" before any UI
 work; it defines the cadence-based structure (daily pulse, weekly market,
 monthly outlook) the owner chose. Claim each item in BACKLOG before

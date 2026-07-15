@@ -86,6 +86,50 @@
         </section>
       </section>
 
+      <section class="cpor-workspace" id="cporPanel" hidden aria-labelledby="cporTitle">
+        <div class="cpor-header">
+          <div>
+            <p class="eyebrow">Flexible cost comparison</p>
+            <h2 id="cporTitle">CPOR Explorer</h2>
+            <p>Select a ProfitSword item or a safe basket of account lines. CPOR is weighted across the full range.</p>
+          </div>
+          <div class="cpor-period-controls" aria-label="CPOR period range">
+            <label>Year<select id="cporYear"></select></label>
+            <label>From<select id="cporStartMonth"></select></label>
+            <label>Through<select id="cporEndMonth"></select></label>
+            <button class="primary-button" id="cporLoadButton" type="button">Compare</button>
+          </div>
+        </div>
+        <section class="cpor-picker" aria-labelledby="cporPickerTitle">
+          <div class="cpor-picker-heading">
+            <div><p class="eyebrow">Financial items</p><h3 id="cporPickerTitle">Choose cost lines</h3></div>
+            <div class="cpor-catalog-mode" role="group" aria-label="CPOR item catalog mode">
+              <button type="button" data-cpor-catalog="favorites" aria-pressed="true">Favorites</button>
+              <button type="button" data-cpor-catalog="all" aria-pressed="false">Show all</button>
+            </div>
+          </div>
+          <label class="cpor-search">Search items<input id="cporItemSearch" type="search" placeholder="Description or item tag"></label>
+          <div class="cpor-selected" id="cporSelected" aria-label="Selected CPOR items"></div>
+          <div class="cpor-guard" id="cporGuard" role="status" aria-live="polite">A total item must stand alone to prevent double counting.</div>
+          <div class="cpor-catalog-status" id="cporCatalogStatus">Loading the item catalog.</div>
+          <div class="cpor-catalog" id="cporCatalog"></div>
+        </section>
+        <div class="cpor-results-status" id="cporResultsStatus" role="status" aria-live="polite">Choose at least one item.</div>
+        <section class="table-panel cpor-results" aria-labelledby="cporResultsTitle">
+          <div class="panel-heading table-heading">
+            <div><p class="eyebrow">Hotel comparison</p><h2 id="cporResultsTitle">Weighted CPOR</h2></div>
+            <span>Click a hotel to open its monthly workspace</span>
+          </div>
+          <div class="table-scroll cpor-scroll">
+            <table class="cpor-table">
+              <thead><tr id="cporTableHead"></tr></thead>
+              <tbody id="cporTableBody"></tbody>
+            </table>
+          </div>
+          <div class="empty-state" id="cporEmpty" hidden>No CPOR rows match this selection.</div>
+        </section>
+      </section>
+
       <section class="summary-grid monthly-content" aria-label="Period summary" hidden>
         <article class="summary-card accent-card">
           <span>Average score</span><strong id="overallScore">--</strong><small>of 11 possible</small>

@@ -293,7 +293,8 @@ def cpor(year, start_month, end_month, item_tags, hotel_id=None):
                 GROUP BY f.hotel_id
             ),
             prior_costs AS (
-                SELECT f.hotel_id, SUM(f.amt) AS prior_year_cost
+                SELECT f.hotel_id, SUM(f.amt) AS prior_year_cost,
+                       COUNT(*) AS prior_cost_row_count
                 FROM fact_financial AS f
                 JOIN selected_hotels AS h ON h.hotel_id = f.hotel_id
                 WHERE f.year = ? AND f.month BETWEEN ? AND ?
@@ -316,7 +317,8 @@ def cpor(year, start_month, end_month, item_tags, hotel_id=None):
                    c.current_cost_row_count, c.budget_cost_row_count,
                    r.current_rooms, r.budget_rooms,
                    r.current_room_month_count, r.budget_room_month_count,
-                   pc.prior_year_cost, pr.prior_year_rooms,
+                   pc.prior_year_cost, pc.prior_cost_row_count,
+                   pr.prior_year_rooms,
                    pr.prior_room_month_count
             FROM selected_hotels AS h
             LEFT JOIN costs AS c ON c.hotel_id = h.hotel_id
@@ -334,12 +336,35 @@ def cpor(year, start_month, end_month, item_tags, hotel_id=None):
         rows = []
         for source in con.execute(sql, params).fetchall():
             row = dict(source)
-            current_cost = row["current_cost"]
-            budget_cost = row["budget_cost"]
-            prior_cost = row["prior_year_cost"]
-            current_rooms = row["current_rooms"]
-            budget_rooms = row["budget_rooms"]
-            prior_rooms = row["prior_year_rooms"]
+            expected_cost_rows = month_count * len(tags)
+            row["current_complete"] = (
+                row["current_cost_row_count"] == expected_cost_rows
+                and row["current_room_month_count"] == month_count
+            )
+            row["budget_complete"] = (
+                row["budget_cost_row_count"] == expected_cost_rows
+                and row["budget_room_month_count"] == month_count
+            )
+            row["prior_year_complete"] = (
+                row["prior_cost_row_count"] == expected_cost_rows
+                and row["prior_room_month_count"] == month_count
+            )
+            current_cost = row["current_cost"] if row["current_complete"] else None
+            budget_cost = row["budget_cost"] if row["budget_complete"] else None
+            prior_cost = (
+                row["prior_year_cost"] if row["prior_year_complete"] else None
+            )
+            current_rooms = row["current_rooms"] if row["current_complete"] else None
+            budget_rooms = row["budget_rooms"] if row["budget_complete"] else None
+            prior_rooms = (
+                row["prior_year_rooms"] if row["prior_year_complete"] else None
+            )
+            row["current_cost"] = current_cost
+            row["budget_cost"] = budget_cost
+            row["prior_year_cost"] = prior_cost
+            row["current_rooms"] = current_rooms
+            row["budget_rooms"] = budget_rooms
+            row["prior_year_rooms"] = prior_rooms
             row["current_cpor"] = (
                 current_cost / current_rooms
                 if current_cost is not None and current_rooms not in (None, 0) else None

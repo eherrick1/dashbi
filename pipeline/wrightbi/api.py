@@ -253,6 +253,7 @@ def create_app(test_config=None):
                 "item_tags": list(dict.fromkeys(tag.strip().upper() for tag in item_tags)),
                 "data_basis": data_basis,
                 "calculation": "sum_cost_divided_by_sum_occupied_rooms",
+                "completeness": "all_selected_items_and_room_months_required",
             },
         })
 

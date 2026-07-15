@@ -269,6 +269,33 @@ class ScorecardQueryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "double count"):
             query.cpor(2025, 6, 6, ["TOTRMEX", "I00052"])
 
+    def test_cpor_marks_partial_multi_month_inputs_unavailable(self):
+        rows = []
+        for month in (7, 8):
+            rows.extend([
+                financial_row(2025, "actual", "I00888", amt=100, month=month),
+                financial_row(2025, "actual", "RF0001", stat=20, month=month),
+                financial_row(2025, "budget", "RF0001", stat=20, month=month),
+                financial_row(2024, "actual", "I00888", amt=80, month=month),
+                financial_row(2024, "actual", "RF0001", stat=20, month=month),
+            ])
+            storage.set_period_status(2025, month, "certified_actual", "test close")
+        rows.append(financial_row(
+            2025, "budget", "I00888", amt=90, month=7
+        ))
+        storage.upsert_financial(rows)
+
+        row = query.cpor(2025, 7, 8, ["I00888"])[0]
+
+        self.assertTrue(row["current_complete"])
+        self.assertFalse(row["budget_complete"])
+        self.assertTrue(row["prior_year_complete"])
+        self.assertEqual(5, row["current_cpor"])
+        self.assertIsNone(row["budget_cost"])
+        self.assertIsNone(row["budget_rooms"])
+        self.assertIsNone(row["budget_cpor"])
+        self.assertIsNone(row["cost_variance"])
+
     def test_hotel_workspace_uses_mixed_basis_and_requires_complete_ranges(self):
         rows = []
         for month, actual, forecast, budget, prior in (

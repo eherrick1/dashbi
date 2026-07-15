@@ -242,8 +242,10 @@ description. `GET /api/v1/cpor` accepts a year, contiguous start and end months,
 repeated item tags, and an optional hotel. Current cost follows the certified-actual or
 open-forecast basis independently for each selected month. Multi-month CPOR is always
 `SUM(selected cost) / SUM(occupied rooms)` across the full range. Budget and prior-year
-actual use the same weighted rule. A total item must stand alone because combining it
-with another item can count component costs twice.
+actual use the same weighted rule. Current, budget, and prior-year results are
+unavailable unless every selected item and every occupied-room month is present, so a
+partial range cannot look like a complete CPOR result. A total item must stand alone
+because combining it with another item can count component costs twice.
 
 `GET /api/v1/daily` accepts an inclusive ISO `start` and `end` window of at most 31
 days plus an optional hotel. It returns active hotel-day actual, primary forecast,
@@ -267,7 +269,14 @@ with visibly unavailable days where facts have not been loaded. `view`, `days`,
 `daily_hotel_id`, and `date` URL parameters preserve the daily context.
 
 The four legacy Power BI pages remain available as Scorecard, CPOR, Rooms labor, and Data tabs.
-Period and property filters apply across them. The scorecard also adds a financial
+Period and property filters apply across them. CPOR is a production explorer backed by
+the flexible CPOR endpoints. It provides curated favorites, full-catalog search,
+item-tag selection chips, a total-item double-counting guard, contiguous weighted
+periods, completeness status, and all-hotel comparisons. Its URL preserves the range,
+catalog mode, repeated item tags, and optional global hotel filter. Selecting a hotel
+opens the shared workspace without changing that global filter.
+
+The scorecard also adds a financial
 score trend and a financially defined exceptions filter. Period status is prominent
 so users can see whether `current_*` values mean certified actual or primary forecast.
 The selected period loads first; the year trend loads asynchronously through

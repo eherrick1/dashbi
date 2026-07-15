@@ -121,6 +121,13 @@ Endpoints are `GET /healthz`, `GET /api/v1/hotels`, `GET /api/v1/periods`,
 for local development. Health remains unauthenticated for deployment probes. Period
 rows include `period_status`, `data_basis`, certification time, and an optional note.
 
+The CPOR tab supports curated favorites plus full item-catalog search, repeated
+item-tag selections, contiguous month ranges, and an optional global hotel filter.
+Total items must stand alone to prevent component double counting. The API returns a
+CPOR value only when every selected item and occupied-room month is present for the
+comparison basis. The range, selection, catalog mode, filter, and shared hotel
+workspace are bookmarkable.
+
 Hotel Outlook opens a shared hotel workspace. It keeps the selected year, hotel,
 month, and P&L From and Through range in the URL; shows revenue, GOP, margin, rooms,
 CPOR, forecast hygiene, STR, and guest context; and searches independent GL account
