@@ -15,6 +15,7 @@ const state = {
   strPeriods: [], strRows: [], strTrend: [], strGrain: "week",
   strPeriodEnd: null, strSort: "revpar_index_change_pct",
   strTrendMetric: "revpar_index", strExpanded: new Set(), strLoadVersion: 0,
+  strView: "snapshot", strWindow: 13,
 };
 
 const el = (id) => document.getElementById(id);
@@ -1422,7 +1423,7 @@ async function loadStr() {
   try {
     const [market, trend] = await Promise.all([
       api(`/api/v1/market?grain=${state.strGrain}&period_end=${state.strPeriodEnd}${hotelParam}`),
-      api(`/api/v1/market/trend?grain=${trendGrain}&periods=13${hotelParam}`),
+      api(`/api/v1/market/trend?grain=${trendGrain}&periods=${state.strWindow}${hotelParam}`),
     ]);
     if (version !== state.strLoadVersion) return;
     state.strRows = market.data;
@@ -1682,9 +1683,24 @@ function renderStrTrendChart() {
 
 function renderStr() {
   renderStrCards();
-  renderStrTable();
-  renderStrIndexChart();
-  renderStrTrendChart();
+  applyStrView();
+  if (state.strView === "trends") {
+    renderStrTrendsGrid();
+  } else {
+    renderStrTable();
+    renderStrIndexChart();
+    renderStrTrendChart();
+  }
+}
+
+function applyStrView() {
+  const trends = state.strView === "trends";
+  document.querySelector(".str-columns").hidden = trends;
+  el("strTrendsWrap").hidden = !trends;
+  document.querySelector(".str-windows").hidden = !trends;
+  document.querySelectorAll("[data-str-view]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.strView === state.strView));
+  });
 }
 
 document.querySelectorAll("[data-str-grain]").forEach((button) => button.addEventListener("click", () => {
@@ -1702,9 +1718,154 @@ el("strPeriod").addEventListener("change", () => {
 });
 el("strSort").addEventListener("change", () => {
   state.strSort = el("strSort").value;
-  renderStrTable();
+  if (state.strView === "trends") renderStrTrendsGrid();
+  else renderStrTable();
 });
 el("strTrendMetric").addEventListener("change", () => {
   state.strTrendMetric = el("strTrendMetric").value;
   renderStrTrendChart();
 });
+
+// --- STR trends grid --------------------------------------------------------
+const STR_TREND_SERIES = [
+  ["occupancy_index", "MPI", "#7fb5ae"],
+  ["adr_index", "ARI", "#d8a84e"],
+  ["revpar_index", "RGI", "#173f49"],
+];
+
+function strSlope(values) {
+  const points = values.map((value, index) => [index, value]).filter(([, value]) => value != null);
+  if (points.length < 3) return null;
+  const n = points.length;
+  const sumX = points.reduce((s, [x]) => s + x, 0);
+  const sumY = points.reduce((s, [, y]) => s + y, 0);
+  const sumXY = points.reduce((s, [x, y]) => s + x * y, 0);
+  const sumXX = points.reduce((s, [x]) => s + x * x, 0);
+  const denominator = n * sumXX - sumX * sumX;
+  return denominator ? (n * sumXY - sumX * sumY) / denominator : null;
+}
+
+function strStreak(values) {
+  const clean = values.filter((value) => value != null);
+  if (clean.length < 4) return {direction: 0, length: 0};
+  let direction = 0, length = 0;
+  for (let index = clean.length - 1; index > 0; index -= 1) {
+    const step = Math.sign(clean[index] - clean[index - 1]);
+    if (!step) break;
+    if (!direction) direction = step;
+    if (step !== direction) break;
+    length += 1;
+  }
+  return {direction, length};
+}
+
+function strTrendUnit() {
+  const trendGrain = state.strGrain === "week" ? "week" : "month";
+  return trendGrain === "week" ? "wk" : "mo";
+}
+
+function renderStrTrendsGrid() {
+  const grid = el("strTrendsGrid");
+  const rows = state.strTrend;
+  const periodsInOrder = [...new Set(rows.map((row) => row.period_end))].sort();
+  const byHotel = new Map();
+  rows.forEach((row) => {
+    if (!byHotel.has(row.hotel_id)) byHotel.set(row.hotel_id, {name: row.hotel_name, byPeriod: new Map()});
+    byHotel.get(row.hotel_id).byPeriod.set(row.period_end, row);
+  });
+  const sortBase = state.strSort.replace("_change_pct", "");
+  const sortMetric = sortBase.endsWith("_index") ? sortBase : "revpar_index";
+  const sortLabel = STR_METRIC_LABELS[sortMetric];
+  const hotels = [...byHotel.values()].map((hotel) => {
+    const series = {};
+    const slopes = {};
+    const streaks = {};
+    STR_TREND_SERIES.forEach(([metric]) => {
+      series[metric] = periodsInOrder.map((period) => hotel.byPeriod.get(period)?.[metric] ?? null);
+      slopes[metric] = strSlope(series[metric]);
+      streaks[metric] = strStreak(series[metric]);
+    });
+    return {...hotel, series, slopes, streaks};
+  }).sort((a, b) => (a.slopes[sortMetric] ?? Infinity) - (b.slopes[sortMetric] ?? Infinity));
+  el("strTrendsCaption").textContent =
+    `Worst ${sortLabel} trend first (sort follows the Sort by metric). Trailing ${periodsInOrder.length} ${strTrendUnit() === "wk" ? "weeks" : "months"}. Dashed line = comp set parity.`;
+
+  const unit = strTrendUnit();
+  const cards = hotels.map((hotel) => {
+    const card = document.createElement("article");
+    card.className = "str-trend-card";
+    const rgiStreak = hotel.streaks.revpar_index;
+    if (rgiStreak.direction < 0 && rgiStreak.length >= 3) card.classList.add("alert");
+    else if (rgiStreak.direction > 0 && rgiStreak.length >= 3) card.classList.add("strong");
+
+    const title = document.createElement("h3");
+    title.textContent = strShortName(hotel.name);
+    const latest = hotel.series.revpar_index.filter((v) => v != null).slice(-1)[0];
+    const sub = document.createElement("small");
+    sub.textContent = latest != null ? `RGI ${number(latest, 1)}` : "";
+    title.append(sub);
+    card.append(title);
+
+    // mini chart
+    const width = 235, height = 84, left = 4, top = 6, bottom = 6;
+    const plotWidth = width - left - 4, plotHeight = height - top - bottom;
+    const allValues = STR_TREND_SERIES.flatMap(([metric]) => hotel.series[metric]).filter((v) => v != null).concat([94, 106]);
+    const min = Math.min(...allValues) - 2, max = Math.max(...allValues) + 2;
+    const xFor = (index) => left + (periodsInOrder.length === 1 ? plotWidth / 2 : (index / (periodsInOrder.length - 1)) * plotWidth);
+    const yFor = (value) => top + plotHeight - ((value - min) / (max - min || 1)) * plotHeight;
+    const svg = svgNode("svg", {viewBox: `0 0 ${width} ${height}`});
+    if (100 >= min && 100 <= max) {
+      const parityY = yFor(100);
+      svg.append(svgNode("line", {x1: left, x2: width - 4, y1: parityY, y2: parityY, class: "str-parity-line"}));
+    }
+    STR_TREND_SERIES.forEach(([metric, , color]) => {
+      const points = hotel.series[metric]
+        .map((value, index) => value == null ? null : [xFor(index), yFor(value)])
+        .filter(Boolean);
+      if (points.length < 2) return;
+      const path = points.map((point, index) => `${index === 0 ? "M" : "L"}${point[0].toFixed(1)},${point[1].toFixed(1)}`).join(" ");
+      svg.append(svgNode("path", {d: path, fill: "none", stroke: color, "stroke-width": metric === "revpar_index" ? 2.4 : 1.5}));
+    });
+    const chart = document.createElement("div");
+    chart.className = "str-trend-chart";
+    chart.append(svg);
+    card.append(chart);
+
+    // signal chips
+    const signals = document.createElement("div");
+    signals.className = "str-signals";
+    STR_TREND_SERIES.forEach(([metric, label]) => {
+      const slope = hotel.slopes[metric];
+      const chip = document.createElement("span");
+      chip.className = "str-signal";
+      if (slope != null && Math.abs(slope) >= 0.05) chip.classList.add(slope > 0 ? "up" : "down");
+      const arrow = slope == null ? "" : Math.abs(slope) < 0.05 ? "→" : slope > 0 ? "↑" : "↓";
+      chip.textContent = slope == null ? `${label} --` : `${label} ${arrow} ${number(Math.abs(slope), 1)}/${unit}`;
+      chip.title = `${label} least-squares slope over the trailing window`;
+      signals.append(chip);
+      const streak = hotel.streaks[metric];
+      if (streak.length >= 3) {
+        const flag = document.createElement("span");
+        flag.className = `str-streak ${streak.direction > 0 ? "up" : "down"}`;
+        flag.textContent = `${label} ${streak.direction > 0 ? "up" : "down"} ${streak.length} straight`;
+        signals.append(flag);
+      }
+    });
+    card.append(signals);
+    return card;
+  });
+  grid.replaceChildren(...cards);
+  el("strTrendsEmpty").hidden = cards.length > 0;
+}
+
+document.querySelectorAll("[data-str-view]").forEach((button) => button.addEventListener("click", () => {
+  state.strView = button.dataset.strView;
+  renderStr();
+}));
+document.querySelectorAll("[data-str-window]").forEach((button) => button.addEventListener("click", () => {
+  state.strWindow = Number(button.dataset.strWindow);
+  document.querySelectorAll("[data-str-window]").forEach((candidate) => {
+    candidate.setAttribute("aria-pressed", String(candidate === button));
+  });
+  loadStr();
+}));

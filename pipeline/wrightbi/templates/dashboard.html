@@ -181,6 +181,16 @@
             <p id="strPeriodLabel">Loading STR periods.</p>
           </div>
           <div class="str-controls" aria-label="STR market controls">
+            <div class="str-views" role="group" aria-label="STR view mode">
+              <button type="button" data-str-view="snapshot" aria-pressed="true">Snapshot</button>
+              <button type="button" data-str-view="trends" aria-pressed="false">Trends</button>
+            </div>
+            <div class="str-windows" role="group" aria-label="Trend window" hidden>
+              <button type="button" data-str-window="8" aria-pressed="false">8</button>
+              <button type="button" data-str-window="13" aria-pressed="true">13</button>
+              <button type="button" data-str-window="26" aria-pressed="false">26</button>
+              <button type="button" data-str-window="52" aria-pressed="false">52</button>
+            </div>
             <div class="str-grains" role="group" aria-label="STR reporting grain">
               <button type="button" data-str-grain="week" aria-pressed="true">Weekly</button>
               <button type="button" data-str-grain="month" aria-pressed="false">Monthly</button>
@@ -246,6 +256,14 @@
             </section>
           </div>
         </div>
+        <section class="str-trends-grid-wrap" id="strTrendsWrap" hidden aria-labelledby="strTrendsTitle">
+          <div class="str-trends-heading">
+            <div><p class="eyebrow">Diagnosis view</p><h2 id="strTrendsTitle">Index trends by hotel</h2></div>
+            <span id="strTrendsCaption">Worst RGI trend first. Dashed line = comp set parity.</span>
+          </div>
+          <div class="str-trends-grid" id="strTrendsGrid"></div>
+          <div class="empty-state" id="strTrendsEmpty" hidden>No trend data is loaded for this window.</div>
+        </section>
       </section>
 
       <section class="pace-workspace" id="pacePanel" hidden aria-labelledby="paceTitle">

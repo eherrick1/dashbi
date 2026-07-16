@@ -7,6 +7,24 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ## 2026-07-16
 
+### STR Trends view: per-hotel diagnosis grid (owner follow-up, same day)
+- Owner direction: the STR tab must answer "which hotels are trending down in
+  RGI, or up in MPI/ARI" at a glance, without losing the snapshot view.
+- Added a Snapshot / Trends toggle on the STR tab. Trends replaces the table
+  and charts with a small-multiples grid: one mini-chart per hotel with MPI,
+  ARI, and RGI lines (RGI heaviest) against the dashed parity line.
+- Cards sort worst-trending first by the Sort by metric (index metrics only;
+  falls back to RGI). Each card carries three slope chips (least-squares
+  points per week or month, up/down arrows) and streak flags when an index
+  has moved the same direction 3+ consecutive periods. Cards with a 3+ RGI
+  down-streak get a red border; 3+ up gets teal.
+- Trailing window picker (8 / 13 / 26 / 52 periods) shows only in Trends and
+  refetches the trend series. Defaults to 13.
+- Verified via jsdom against the live store: 11 cards, correct sort, streak
+  flags, window switching, sort-metric switching, snapshot restores intact.
+  First real run flagged JHW (Jackson Hole) as worst RGI trend, -7.5 pts/wk
+  over 13 weeks, which is exactly the intended use.
+
 ### STR-WEEKLY-TAB complete: STR market view built from the revenue manager's tool
 - Heather's STR dashboard arrived (sample.data/STAR Dashboard Files.zip). Kept her
   layout ideas (summary cards, sortable property table with expandable comp set
