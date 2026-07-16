@@ -146,7 +146,12 @@ not an agent task.
   used as a diagnosing tool alongside the financial data.
 - **Resolved:** the revenue manager's tool arrived 2026-07-16 and served as the
   design reference (sample.data/STAR Dashboard Files.zip). Built in Wright.BI
-  style per the owner. 4W/12W/T12 rolling grains were not replicated; see DEVLOG.
+  style per the owner, then iterated twice same day on owner review: final
+  shape is Snapshot + Trends matrix + per-hotel drill-down with rooms revenue
+  vs plan (see the three 2026-07-16 DEVLOG entries). 4W/12W/T12 rolling grains
+  were not replicated; ingest from star reports later if the owner asks.
+- **Live when:** the owner redeploys and runs the daily backfill (POLISH-PACK
+  items); the drill-down revenue table stays empty until the backfill.
 - **Data:** already loaded. `fact_market` week grain holds occupancy, ADR, and
   RevPAR values, comp set values, indexes, index changes, and ranks per hotel
   week since June 2025.

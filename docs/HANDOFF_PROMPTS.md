@@ -5,7 +5,7 @@ prompt points at the repo docs and enforces the logging protocol, so the worker 
 oriented and records what they do. Work these roughly top to bottom; dependencies are
 noted in each and in `BACKLOG.md`.
 
-## Current checkpoint: STR tab and density redesign built, July 16, 2026
+## Current checkpoint: STR tab v3 (matrix + drill-down), July 16, 2026 (end of day)
 
 Use this prompt first in the next session. Older prompts below are historical.
 
@@ -24,22 +24,48 @@ task refreshes all sources nightly and publishes the SQLite artifact to GCS. The
 new STR star files into sample.data/str/. 64 tests: `python -m pytest -q` from
 pipeline/.
 
-STR-WEEKLY-TAB is DONE (built 2026-07-16 from the revenue manager's tool in
-sample.data/STAR Dashboard Files.zip) along with a portfolio-wide density
-redesign: sticky command bar, one-screen layouts, sticky table headers. 68
-tests pass. NOT yet redeployed: the owner must run scripts/deploy_cloud_run.ps1
-(or the documented gcloud command) for the STR tab and redesign to go live.
-Remaining POLISH-PACK owner steps: redeploy and the daily backfill. After that,
-the owner-set
+STR-WEEKLY-TAB is DONE and went through three owner-reviewed iterations on
+2026-07-16 (read the three newest DEVLOG entries; the design reference is
+sample.data/STAR Dashboard Files.zip). Final shape: Snapshot view (sortable
+property table with expandable comp sets, MPI/ARI/RGI parity bar chart, trend
+chart) plus a Trends view (hotels x trailing-periods matrix, parity-tinted
+cells, worst least-squares slope first, 3+ streak badges, 8/13/26/52 window)
+plus a per-hotel drill-down overlay (KPIs vs comp set, large trend chart,
+period market table, rooms revenue actual/budget/forecast summed from nightly
+facts to exact STR windows via /api/v1/market/hotel). Portfolio roll-up cards
+render only when a single property is filtered; the owner considers each hotel
+its own thing. A portfolio-wide density redesign also shipped: sticky command
+bar, one-screen layouts, sticky table headers, tables scroll internally
+(owner direction recorded in docs/DASHBOARD_WORKSHOP.md). 69 tests pass.
+
+NOT LIVE YET. Next steps, in order:
+1. OWNER: redeploy (scripts/deploy_cloud_run.ps1) so everything above reaches
+   Cloud Run. Nothing built today is visible on the hosted URL until then.
+2. OWNER: run the daily backfill
+   (ingest-profitsword-daily --start 2026-01-01 --end 2026-07-14) and publish
+   the artifact. Until it runs, the drill-down rooms revenue table is empty by
+   design and its coverage column flags partial weeks. Local dev copies of the
+   db may contain source='demo_preview' rows in fact_room_daily (synthetic
+   revenue seeded for a design preview); delete them if found, never publish.
+3. AGENT: after redeploy, verify the STR tab live (all three views) and that
+   drill-down revenue populates post-backfill.
+4. Owner review may produce STR design tweaks; treat the three 07-16 DEVLOG
+   entries as the pattern (he wants scorecard-style density, not mini-charts).
+   Known optional follow-up: 4W/12W/T12 rolling grains are NOT in fact_market
+   and were deliberately not synthesized; ingest them from star reports if the
+   owner asks.
+
+After that, the owner-set
 direction in docs/DASHBOARD_WORKSHOP.md governs: cadence-based views (daily
 pulse is the approved landing page), the funnel principle, persona heights (a
 future CEO exception view), and a CPOR department grouping to be built from the
 owner's P&Ls (arriving via Dropbox). Stage-two seams: per-user sign-in (IAP or
 similar), CONTEXT-NOTES, MCP-LAYER.
 
-Owner-side open items an agent should ask about, not do: RevSync/Labor Sync
-question to Actabl (settles HE without the API fee), revenue manager's STR tool,
-P&L copies for the CPOR grouping.
+Owner-side open items an agent should ask about, not do: redeploy and daily
+backfill (above), RevSync/Labor Sync question to Actabl (settles HE without
+the API fee), P&L copies for the CPOR grouping. The revenue manager's STR tool
+has arrived and is no longer open.
 
 Environment gotchas (AGENTS.md and DEVLOG): work on local disk or repoint the
 db with WRIGHTBI_DB and md5-verify copies; clear or redirect stale __pycache__;
