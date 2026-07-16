@@ -803,6 +803,106 @@ def sales_pace(start, end, as_of_date, compare_as_of_date, hotel_id=None):
         con.close()
 
 
+MARKET_GRAINS = ("week", "month", "ytd")
+
+_MARKET_COLUMNS = """
+    fm.grain, fm.period_start, fm.period_end, fm.year, fm.month,
+    fm.occupancy, fm.occupancy_change_pct,
+    fm.compset_occupancy, fm.compset_occupancy_change_pct,
+    fm.occupancy_index, fm.occupancy_index_change_pct, fm.occupancy_rank,
+    fm.adr, fm.adr_change_pct,
+    fm.compset_adr, fm.compset_adr_change_pct,
+    fm.adr_index, fm.adr_index_change_pct, fm.adr_rank,
+    fm.revpar, fm.revpar_change_pct,
+    fm.compset_revpar, fm.compset_revpar_change_pct,
+    fm.revpar_index, fm.revpar_index_change_pct, fm.revpar_rank
+"""
+
+
+def market_periods():
+    """Return loaded STR periods per grain, newest first, active hotels only."""
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        placeholders = ",".join("?" for _ in MARKET_GRAINS)
+        rows = con.execute(f"""
+            SELECT fm.grain, fm.period_start, fm.period_end,
+                   fm.year, fm.month,
+                   COUNT(DISTINCT fm.hotel_id) AS hotel_count
+            FROM fact_market AS fm
+            JOIN dim_hotel AS h
+              ON h.hotel_id = fm.hotel_id AND h.is_active = 1
+            WHERE fm.grain IN ({placeholders})
+            GROUP BY fm.grain, fm.period_start, fm.period_end
+            ORDER BY fm.period_end DESC, fm.grain
+        """, MARKET_GRAINS).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        con.close()
+
+
+def market(grain, period_end, hotel_id=None):
+    """Return one STR period's market rows for active hotels."""
+    if grain not in MARKET_GRAINS:
+        raise ValueError(f"grain must be one of {', '.join(MARKET_GRAINS)}")
+    params = [grain, period_end]
+    hotel_clause = ""
+    if hotel_id is not None:
+        hotel_clause = " AND h.hotel_id = ?"
+        params.append(hotel_id)
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        rows = con.execute(f"""
+            SELECT h.hotel_id, h.name AS hotel_name, h.brand,
+                   {_MARKET_COLUMNS}
+            FROM fact_market AS fm
+            JOIN dim_hotel AS h
+              ON h.hotel_id = fm.hotel_id AND h.is_active = 1
+            WHERE fm.grain = ? AND fm.period_end = ?{hotel_clause}
+            ORDER BY h.name, h.hotel_id
+        """, params).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        con.close()
+
+
+def market_trend(grain, hotel_id=None, periods=13):
+    """Return the trailing STR series per active hotel for trend lines."""
+    if grain not in MARKET_GRAINS:
+        raise ValueError(f"grain must be one of {', '.join(MARKET_GRAINS)}")
+    params = [grain, periods, grain]
+    hotel_clause = ""
+    if hotel_id is not None:
+        hotel_clause = " AND h.hotel_id = ?"
+        params.append(hotel_id)
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        rows = con.execute(f"""
+            WITH windowed AS (
+                SELECT DISTINCT period_start, period_end
+                FROM fact_market
+                WHERE grain = ?
+                ORDER BY period_end DESC
+                LIMIT ?
+            )
+            SELECT h.hotel_id, h.name AS hotel_name,
+                   {_MARKET_COLUMNS}
+            FROM fact_market AS fm
+            JOIN windowed AS w
+              ON w.period_start = fm.period_start
+             AND w.period_end = fm.period_end
+            JOIN dim_hotel AS h
+              ON h.hotel_id = fm.hotel_id AND h.is_active = 1
+            WHERE fm.grain = ?{hotel_clause}
+            ORDER BY fm.period_end, h.name, h.hotel_id
+        """, params).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        con.close()
+
+
 def health():
     """Check that the configured store and scorecard view are readable."""
     con = storage.connect(read_only=True)

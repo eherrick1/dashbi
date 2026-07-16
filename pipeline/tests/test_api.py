@@ -97,6 +97,36 @@ class ApiTest(unittest.TestCase):
         self.assertIn(b'id="view-outlook" hidden', risk_response.data)
         self.assertIn(b'id="view-risk">', risk_response.data)
 
+
+
+    def test_market_endpoints_contract(self):
+        con = storage.connect()
+        cols = ("hotel_id, str_number, grain, year, month, period_start, "
+                "period_end, revpar_index, revpar_rank")
+        con.execute(f"""
+            INSERT INTO fact_market ({cols})
+            VALUES (1, '6004', 'week', 2026, 6, '2026-06-21', '2026-06-27',
+                    103.2, '1 of 7')
+        """)
+        con.commit(); con.close()
+        periods = self.client.get("/api/v1/market/periods").get_json()
+        self.assertEqual(1, periods["meta"]["count"])
+        self.assertEqual("week", periods["data"][0]["grain"])
+        market = self.client.get(
+            "/api/v1/market?grain=week&period_end=2026-06-27").get_json()
+        self.assertEqual(1, market["meta"]["count"])
+        self.assertEqual(103.2, market["data"][0]["revpar_index"])
+        self.assertEqual(
+            "base_100_points", market["meta"]["units"]["indexes"])
+        trend = self.client.get("/api/v1/market/trend?grain=week").get_json()
+        self.assertEqual(1, trend["meta"]["count"])
+        self.assertEqual(13, trend["meta"]["periods"])
+        bad = self.client.get("/api/v1/market?grain=nope&period_end=2026-06-27")
+        self.assertEqual(400, bad.status_code)
+        missing = self.client.get("/api/v1/market")
+        self.assertEqual(400, missing.status_code)
+
+
     def test_missing_database_health_does_not_create_file(self):
         missing = os.path.join(self.temp.name, "missing.db")
         with mock.patch.dict(os.environ, {"WRIGHTBI_DB": missing}):

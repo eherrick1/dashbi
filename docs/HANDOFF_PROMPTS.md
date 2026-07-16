@@ -5,7 +5,7 @@ prompt points at the repo docs and enforces the logging protocol, so the worker 
 oriented and records what they do. Work these roughly top to bottom; dependencies are
 noted in each and in `BACKLOG.md`.
 
-## Current checkpoint: stage one is live, July 15, 2026 (end of day)
+## Current checkpoint: STR tab and density redesign built, July 16, 2026
 
 Use this prompt first in the next session. Older prompts below are historical.
 
@@ -24,8 +24,13 @@ task refreshes all sources nightly and publishes the SQLite artifact to GCS. The
 new STR star files into sample.data/str/. 64 tests: `python -m pytest -q` from
 pipeline/.
 
-Work order: POLISH-PACK, then STR-WEEKLY-TAB only when the owner supplies the
-revenue manager's STR tool as the design reference. After that, the owner-set
+STR-WEEKLY-TAB is DONE (built 2026-07-16 from the revenue manager's tool in
+sample.data/STAR Dashboard Files.zip) along with a portfolio-wide density
+redesign: sticky command bar, one-screen layouts, sticky table headers. 68
+tests pass. NOT yet redeployed: the owner must run scripts/deploy_cloud_run.ps1
+(or the documented gcloud command) for the STR tab and redesign to go live.
+Remaining POLISH-PACK owner steps: redeploy and the daily backfill. After that,
+the owner-set
 direction in docs/DASHBOARD_WORKSHOP.md governs: cadence-based views (daily
 pulse is the approved landing page), the funnel principle, persona heights (a
 future CEO exception view), and a CPOR department grouping to be built from the

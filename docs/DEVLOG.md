@@ -5,6 +5,60 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ---
 
+## 2026-07-16
+
+### STR-WEEKLY-TAB complete: STR market view built from the revenue manager's tool
+- Heather's STR dashboard arrived (sample.data/STAR Dashboard Files.zip). Kept her
+  layout ideas (summary cards, sortable property table with expandable comp set
+  rows, MPI/ARI/RGI parity chart, trend lines) but restyled everything to the
+  Wright.BI design language per the owner. Her tool embeds data in the HTML; ours
+  reads only from the query layer, so it refreshes with the nightly pipeline and
+  already shows fresher data (weeks through Jul 11, 2026) than her copy (May 30).
+- Query layer: market_periods(), market(), market_trend() over fact_market
+  (grains week, month, ytd; active hotels only). API: /api/v1/market/periods,
+  /api/v1/market, /api/v1/market/trend. Units preserved from the star reports:
+  percent numbers, base-100 indexes, "n of m" rank text.
+- Frontend: new "STR market" tab. Grain toggle (Weekly / Monthly / YTD), period
+  select, sort select, six summary cards (Occ, ADR, RevPAR, MPI, ARI, RGI with
+  above-parity count), property table with per-cell change badges and expandable
+  comp set rows, MPI/ARI/RGI grouped bar chart against a dashed parity line, and
+  a trailing-13-period trend chart (portfolio: all-hotel lines plus bold average;
+  single hotel: property vs comp set). The global property filter applies.
+- Not built: 4W/12W and T12 rolling aggregates from her tool. fact_market does
+  not carry those grains and STR indexes cannot be honestly averaged from weekly
+  rows without denominators. If wanted, ingest them from the star reports later.
+
+### Density redesign: fit on one screen, owner direction
+- Owner direction: dashboards should be reviewable without scrolling; he kept
+  losing the filter context while scrolling between parameters and numbers.
+  Decisions: sticky filter bar, tighter spacing on all tabs, laptop-first budget.
+- The view tabs and global filters (period, property, refresh) now live in a
+  single command bar that sticks to the top of the viewport on scroll.
+- Compressed the chrome everywhere: topbar 74 to 48px, hero title block roughly
+  180 to 60px, summary cards 125 to 64px min-height, control heights 43 to 32px,
+  table cells 13/14 to 7/10px padding, chart heights 190 to 150px.
+- Every table header is now sticky within its scroll container, and the shared
+  monthly table scrolls internally (max-height on .table-scroll) instead of
+  growing the page. Existing per-view scroll budgets retuned for the shorter
+  chrome (daily, cpor, outlook).
+- POLISH-PACK item shipped code-side: the Scorecard period select now defaults
+  to the current calendar month when it is loaded. Redeploy and the daily
+  backfill remain owner-side.
+
+### Verification and gotchas
+- 68 tests pass (4 new: market query trio and API contract). node --check clean.
+- No headless browser is available in this sandbox (network allowlist), so
+  rendering was verified with a jsdom smoke test against a live Flask instance
+  and the real store: STR tab renders 11 properties, 51 weekly periods, cards,
+  both charts, comp set expand, grain toggle, and hotel filtering.
+- A standalone design preview with embedded data was generated for owner review
+  outside the repo (WrightBI_design_preview.html in the session outputs).
+- Mount truncation bit twice more (query.py, api.py truncated mid-write by the
+  file tool). Recovered by rewriting via shell heredocs and verifying with
+  py_compile plus grep of the expected tail. Same gotcha as documented on 07-15.
+
+---
+
 ## 2026-07-15 (evening owner review of the hosted release)
 
 ### Live review, sign-in fixes, and verified diagnosis of the "only Daily works" report

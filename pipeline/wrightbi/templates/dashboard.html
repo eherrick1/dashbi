@@ -26,29 +26,32 @@
         <div>
           <p class="eyebrow" id="pageEyebrow">Daily operating pulse</p>
           <h1 id="pageTitle">Last night's rooms</h1>
-          <p class="hero-copy" id="heroCopy">Rooms sold, rate, and revenue against the prior-day forecast and budget.</p>
         </div>
+        <p class="hero-copy" id="heroCopy">Rooms sold, rate, and revenue against the prior-day forecast and budget.</p>
+      </section>
+
+      <div class="commandbar" id="commandBar">
+        <nav class="view-tabs" aria-label="Dashboard views" role="tablist">
+          <button role="tab" aria-selected="true" data-view="daily">Daily pulse</button>
+          <button role="tab" aria-selected="false" data-view="scorecard">Scorecard</button>
+          <button role="tab" aria-selected="false" data-view="str">STR market</button>
+          <button role="tab" aria-selected="false" data-view="outlook">Hotel outlook</button>
+          <button role="tab" aria-selected="false" data-view="cpor">CPOR</button>
+          <button role="tab" aria-selected="false" data-view="labor">Rooms labor</button>
+          <button role="tab" aria-selected="false" data-view="data">Data</button>
+          <button role="tab" aria-selected="false" data-view="pace">Booking pace</button>
+        </nav>
         <div class="filters" aria-label="Dashboard filters">
-          <label id="periodFilter" hidden>Reporting period<select id="periodSelect" aria-label="Reporting period"></select></label>
+          <label id="periodFilter" hidden>Period<select id="periodSelect" aria-label="Reporting period"></select></label>
           <label>Property<select id="hotelSelect" aria-label="Property"><option value="">All properties</option></select></label>
           <button class="primary-button" id="refreshButton" type="button">Refresh</button>
         </div>
-      </section>
+      </div>
 
       <div class="basis-banner monthly-content" id="basisBanner" role="status" aria-live="polite" hidden>
         <span class="basis-pill" id="basisPill">Loading</span>
         <span id="basisText">Reading available reporting periods.</span>
       </div>
-
-      <nav class="view-tabs" aria-label="Dashboard views" role="tablist">
-        <button role="tab" aria-selected="true" data-view="daily">Daily pulse</button>
-        <button role="tab" aria-selected="false" data-view="scorecard">Scorecard</button>
-        <button role="tab" aria-selected="false" data-view="outlook">Hotel outlook</button>
-        <button role="tab" aria-selected="false" data-view="cpor">CPOR</button>
-        <button role="tab" aria-selected="false" data-view="labor">Rooms labor</button>
-        <button role="tab" aria-selected="false" data-view="data">Data</button>
-        <button role="tab" aria-selected="false" data-view="pace">Booking pace</button>
-      </nav>
 
       <section class="daily-workspace" id="dailyPanel" aria-labelledby="dailyTitle">
         <div class="daily-header">
@@ -168,6 +171,81 @@
           </table>
         </div>
         <div class="empty-state" id="emptyState" hidden>No scorecard rows match this selection.</div>
+      </section>
+
+      <section class="str-workspace" id="strPanel" hidden aria-labelledby="strTitle">
+        <div class="str-header">
+          <div>
+            <p class="eyebrow">Smith Travel Research</p>
+            <h2 id="strTitle">Market index performance</h2>
+            <p id="strPeriodLabel">Loading STR periods.</p>
+          </div>
+          <div class="str-controls" aria-label="STR market controls">
+            <div class="str-grains" role="group" aria-label="STR reporting grain">
+              <button type="button" data-str-grain="week" aria-pressed="true">Weekly</button>
+              <button type="button" data-str-grain="month" aria-pressed="false">Monthly</button>
+              <button type="button" data-str-grain="ytd" aria-pressed="false">YTD</button>
+            </div>
+            <label>Period<select id="strPeriod" aria-label="STR period"></select></label>
+            <label>Sort by<select id="strSort" aria-label="Sort properties">
+              <option value="revpar_index_change_pct">RGI % change</option>
+              <option value="revpar_index">RGI</option>
+              <option value="occupancy_index">MPI</option>
+              <option value="adr_index">ARI</option>
+              <option value="revpar">RevPAR</option>
+              <option value="occupancy">Occupancy</option>
+              <option value="adr">ADR</option>
+            </select></label>
+          </div>
+        </div>
+        <div class="str-status" id="strStatus" role="status" aria-live="polite">Loading STR market data.</div>
+        <section class="summary-grid str-summary" aria-label="STR portfolio summary">
+          <article class="summary-card"><span>Occupancy</span><strong id="strOcc">--</strong><small id="strOccChg">vs last period</small></article>
+          <article class="summary-card"><span>ADR</span><strong id="strAdr">--</strong><small id="strAdrChg">vs last period</small></article>
+          <article class="summary-card"><span>RevPAR</span><strong id="strRevpar">--</strong><small id="strRevparChg">vs last period</small></article>
+          <article class="summary-card"><span>MPI &middot; Occupancy index</span><strong id="strMpi">--</strong><small id="strMpiChg">vs comp set parity</small></article>
+          <article class="summary-card"><span>ARI &middot; ADR index</span><strong id="strAri">--</strong><small id="strAriChg">vs comp set parity</small></article>
+          <article class="summary-card accent-card"><span>RGI &middot; RevPAR index</span><strong id="strRgi">--</strong><small id="strParity">Above parity --</small></article>
+        </section>
+        <div class="str-columns">
+          <section class="table-panel str-table-panel" aria-labelledby="strTableTitle">
+            <div class="panel-heading table-heading">
+              <div><p class="eyebrow">Index detail</p><h2 id="strTableTitle">Properties vs comp set</h2></div>
+              <span>Click a property to expand its comp set</span>
+            </div>
+            <div class="table-scroll str-scroll">
+              <table class="str-table">
+                <thead><tr id="strTableHead"></tr></thead>
+                <tbody id="strTableBody"></tbody>
+              </table>
+            </div>
+            <div class="empty-state" id="strEmpty" hidden>No STR rows are loaded for this period.</div>
+          </section>
+          <div class="str-charts">
+            <section class="trend-panel str-chart-panel" aria-labelledby="strIndexTitle">
+              <div class="panel-heading">
+                <div><p class="eyebrow">Parity scorecard</p><h2 id="strIndexTitle">MPI / ARI / RGI</h2></div>
+                <span>100 = comp set parity</span>
+              </div>
+              <div class="chart-wrap str-chart" id="strIndexChart" aria-label="Index scorecard chart"></div>
+            </section>
+            <section class="trend-panel str-chart-panel" aria-labelledby="strTrendTitle">
+              <div class="panel-heading">
+                <div><p class="eyebrow">Trailing trend</p><h2 id="strTrendTitle">Trend lines</h2></div>
+                <label class="str-trend-metric">Metric<select id="strTrendMetric" aria-label="Trend metric">
+                  <option value="revpar_index">RGI</option>
+                  <option value="occupancy_index">MPI</option>
+                  <option value="adr_index">ARI</option>
+                  <option value="revpar">RevPAR</option>
+                  <option value="occupancy">Occupancy</option>
+                  <option value="adr">ADR</option>
+                </select></label>
+              </div>
+              <div class="chart-wrap str-chart" id="strTrendChart" aria-label="STR trend chart"></div>
+              <p class="str-trend-note" id="strTrendNote">Portfolio average with one line per property.</p>
+            </section>
+          </div>
+        </div>
       </section>
 
       <section class="pace-workspace" id="pacePanel" hidden aria-labelledby="paceTitle">

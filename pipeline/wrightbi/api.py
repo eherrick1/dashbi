@@ -270,6 +270,50 @@ def create_app(test_config=None):
             },
         })
 
+    @app.get("/api/v1/market/periods")
+    def market_period_list():
+        rows = query.market_periods()
+        return jsonify({
+            "data": rows,
+            "meta": {"count": len(rows), "grains": list(query.MARKET_GRAINS)},
+        })
+
+    @app.get("/api/v1/market")
+    def market():
+        grain = request.args.get("grain", "week")
+        period_end = _date_arg("period_end", required=True)
+        hotel_id = _integer_arg("hotel_id", minimum=1)
+        rows = query.market(grain, period_end, hotel_id)
+        return jsonify({
+            "data": rows,
+            "meta": {
+                "count": len(rows), "grain": grain,
+                "period_end": period_end, "hotel_id": hotel_id,
+                "units": {
+                    "occupancy": "percent_number",
+                    "changes": "percent_number",
+                    "indexes": "base_100_points",
+                    "ranks": "n_of_m_text",
+                },
+                "source": "str_star_report",
+            },
+        })
+
+
+    @app.get("/api/v1/market/trend")
+    def market_trend():
+        grain = request.args.get("grain", "week")
+        periods = _integer_arg("periods", minimum=2, maximum=60) or 13
+        hotel_id = _integer_arg("hotel_id", minimum=1)
+        rows = query.market_trend(grain, hotel_id, periods)
+        return jsonify({
+            "data": rows,
+            "meta": {
+                "count": len(rows), "grain": grain,
+                "periods": periods, "hotel_id": hotel_id,
+            },
+        })
+
     @app.get("/api/v1/pace/snapshots")
     def pace_snapshot_list():
         rows = query.pace_snapshots()

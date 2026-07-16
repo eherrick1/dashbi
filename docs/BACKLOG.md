@@ -97,7 +97,7 @@ See DEVLOG 2026-07-14.
 2. DAILY-PULSE frontend (DONE 2026-07-15)
 3. HOTEL-WORKSPACE (DONE 2026-07-15)
 4. CPOR-EXPLORER (DONE 2026-07-15)
-5. STR-WEEKLY-TAB (blocked until the revenue manager's tool arrives; design follows it)
+5. STR-WEEKLY-TAB (DONE 2026-07-16)
 6. SCHEDULER (DONE 2026-07-15)
 7. HOSTING (DONE 2026-07-15)
 
@@ -131,20 +131,22 @@ not an agent task.
 - **Done when:** the owner can open the dashboard in the morning and see last
   night's rooms, rate, and variance per hotel without touching a filter.
 
-### POLISH-PACK - Post-release small items - TODO (do first next session)
+### POLISH-PACK - Post-release small items - PARTIAL (code done, owner steps left)
 - **Scope:** (1) redeploy so the committed sign-in reload, localStorage
-  persistence, and password wording go live; (2) default the Scorecard period
-  select to the current calendar month, not the newest loaded month; (3) backfill
+  persistence, password wording, STR tab, and density redesign go live
+  (owner-side); (2) DONE 2026-07-16: the Scorecard period select defaults to the
+  current calendar month; (3) owner-side: backfill
   daily history with `ingest-profitsword-daily --start 2026-01-01 --end 2026-07-14`
   and publish the artifact so Daily month grids have depth.
 - **Done when:** a first-time device signs in once and every tab works, the
   Scorecard opens on the current month, and hotel Daily grids show the year.
 
-### STR-WEEKLY-TAB - Weekly market index view - BLOCKED (waiting on an artifact)
+### STR-WEEKLY-TAB - Weekly market index view - DONE 2026-07-16
 - **Goal:** a weekly STR tab showing every hotel's index performance and trends,
   used as a diagnosing tool alongside the financial data.
-- **Blocker:** the revenue manager's existing STR tool is the design reference.
-  Owner is obtaining a copy; do not invent a design before it arrives.
+- **Resolved:** the revenue manager's tool arrived 2026-07-16 and served as the
+  design reference (sample.data/STAR Dashboard Files.zip). Built in Wright.BI
+  style per the owner. 4W/12W/T12 rolling grains were not replicated; see DEVLOG.
 - **Data:** already loaded. `fact_market` week grain holds occupancy, ADR, and
   RevPAR values, comp set values, indexes, index changes, and ranks per hotel
   week since June 2025.

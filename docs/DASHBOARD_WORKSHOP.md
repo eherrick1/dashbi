@@ -314,3 +314,16 @@ and then drilling to specific items. The department grouping the workshop called
 (Dropbox, copies being provided) show how accounts roll up into departments and
 how the owner is used to reading them. Build the item-tag-to-department mapping
 from those statements rather than guessing from ProfitSword descriptions.
+
+
+## Owner direction 2026-07-16 (density and STR)
+
+- North star: a dashboard should be reviewable with as little scrolling as
+  possible. Very large tables may scroll, but inside their own panel, never by
+  scrolling the page away from the filters.
+- Filters and parameters must stay visible while reviewing numbers. Implemented
+  as a sticky command bar (tabs plus global filters) and sticky table headers.
+- Size budget: design for the laptop first (roughly 1366x768); larger monitors
+  simply get more table rows.
+- STR tab: keep the Wright.BI look, borrow the revenue manager's structure
+  (cards, sortable property table, comp set expansion, parity chart, trends).

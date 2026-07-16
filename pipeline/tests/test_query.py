@@ -421,3 +421,86 @@ class ScorecardQueryTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def market_row(str_number, grain, period_start, period_end, year, month,
+               revpar_index=100.0):
+    return {
+        "str_number": str_number, "hotel_name": f"Hotel {str_number}",
+        "grain": grain, "year": year, "month": month,
+        "period_start": period_start, "period_end": period_end,
+        "occupancy": 65.0, "occupancy_change_pct": 2.0,
+        "compset_occupancy": 60.0, "compset_occupancy_change_pct": 1.0,
+        "occupancy_index": 108.3, "occupancy_index_change_pct": 1.0,
+        "occupancy_rank": "2 of 7",
+        "adr": 150.0, "adr_change_pct": 3.0,
+        "compset_adr": 140.0, "compset_adr_change_pct": 1.5,
+        "adr_index": 107.1, "adr_index_change_pct": 1.4, "adr_rank": "3 of 7",
+        "revpar": 97.5, "revpar_change_pct": 5.1,
+        "compset_revpar": 84.0, "compset_revpar_change_pct": 2.6,
+        "revpar_index": revpar_index, "revpar_index_change_pct": 2.4,
+        "revpar_rank": "1 of 7",
+    }
+
+
+class MarketQueryTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.env = mock.patch.dict(
+            os.environ, {"WRIGHTBI_DB": os.path.join(self.temp.name, "mkt.db")}
+        )
+        self.env.start()
+        storage.init_db()
+        con = storage.connect()
+        con.execute(
+            "INSERT INTO dim_hotel(name, profitsword_site_tag) VALUES(?,?)",
+            ("AAA - Active Hotel", "079"))
+        con.execute(
+            "INSERT INTO dim_hotel(name, profitsword_site_tag, is_active) "
+            "VALUES(?,?,0)", ("zZZ - Closed Hotel", "080"))
+        con.commit(); con.close()
+        rows = []
+        for week_index in range(3):
+            start = f"2026-06-{7 + week_index * 7:02d}"
+            end = f"2026-06-{13 + week_index * 7:02d}"
+            rows.append(market_row(
+                "6004", "week", start, end, 2026, 6,
+                revpar_index=100.0 + week_index))
+            rows.append(market_row("9999", "week", start, end, 2026, 6))
+        rows.append(market_row("6004", "month", "2026-05-01", "2026-05-31",
+                               2026, 5))
+        rows.append(market_row("6004", "ytd", "2026-01-01", "2026-05-31",
+                               2026, 5))
+        storage.upsert_market(rows, {"6004": "079", "9999": "080"})
+
+    def tearDown(self):
+        self.env.stop()
+        self.temp.cleanup()
+
+    def test_market_periods_exclude_inactive_hotels_and_sort_newest_first(self):
+        periods = query.market_periods()
+        self.assertEqual(5, len(periods))
+        self.assertEqual("2026-06-27", periods[0]["period_end"])
+        self.assertTrue(all(p["hotel_count"] == 1 for p in periods))
+        grains = {p["grain"] for p in periods}
+        self.assertEqual({"week", "month", "ytd"}, grains)
+
+    def test_market_returns_one_period_for_active_hotels(self):
+        rows = query.market("week", "2026-06-27")
+        self.assertEqual(1, len(rows))
+        row = rows[0]
+        self.assertEqual("AAA - Active Hotel", row["hotel_name"])
+        self.assertAlmostEqual(102.0, row["revpar_index"])
+        self.assertEqual("1 of 7", row["revpar_rank"])
+        self.assertAlmostEqual(84.0, row["compset_revpar"])
+        self.assertEqual([], query.market("week", "2020-01-04"))
+        with self.assertRaises(ValueError):
+            query.market("mtd", "2026-06-27")
+
+    def test_market_trend_windows_latest_periods_in_order(self):
+        rows = query.market_trend("week", periods=2)
+        self.assertEqual(2, len(rows))
+        self.assertEqual(["2026-06-20", "2026-06-27"],
+                         [row["period_end"] for row in rows])
+        self.assertEqual(
+            1, len(query.market_trend("week", hotel_id=1, periods=1)))
