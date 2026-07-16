@@ -257,12 +257,29 @@
           </div>
         </div>
         <section class="str-trends-grid-wrap" id="strTrendsWrap" hidden aria-labelledby="strTrendsTitle">
-          <div class="str-trends-heading">
-            <div><p class="eyebrow">Diagnosis view</p><h2 id="strTrendsTitle">Index trends by hotel</h2></div>
-            <span id="strTrendsCaption">Worst RGI trend first. Dashed line = comp set parity.</span>
-          </div>
-          <div class="str-trends-grid" id="strTrendsGrid"></div>
-          <div class="empty-state" id="strTrendsEmpty" hidden>No trend data is loaded for this window.</div>
+          <section class="table-panel str-matrix-panel">
+            <div class="panel-heading table-heading">
+              <div><p class="eyebrow">Diagnosis view</p><h2 id="strTrendsTitle">Trend matrix</h2></div>
+              <div class="str-matrix-controls">
+                <label>Metric<select id="strMatrixMetric" aria-label="Matrix metric">
+                  <option value="revpar_index">RGI</option>
+                  <option value="occupancy_index">MPI</option>
+                  <option value="adr_index">ARI</option>
+                  <option value="revpar">RevPAR</option>
+                  <option value="occupancy">Occupancy</option>
+                  <option value="adr">ADR</option>
+                </select></label>
+                <span id="strTrendsCaption">Worst trend first. Click a hotel to drill down.</span>
+              </div>
+            </div>
+            <div class="table-scroll str-matrix-scroll">
+              <table class="str-matrix-table">
+                <thead><tr id="strMatrixHead"></tr></thead>
+                <tbody id="strMatrixBody"></tbody>
+              </table>
+            </div>
+            <div class="empty-state" id="strTrendsEmpty" hidden>No trend data is loaded for this window.</div>
+          </section>
         </section>
       </section>
 
@@ -406,6 +423,76 @@
       </div>
       <div class="daily-weekdays" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
       <div class="daily-month-grid" id="dailyMonthGrid" aria-live="polite"></div>
+    </div>
+  </dialog>
+
+  <dialog id="strHotelDialog" class="str-hotel-dialog">
+    <div class="str-hotel-shell">
+      <header class="hotel-detail-header">
+        <div><p class="eyebrow">STR market workspace</p><h2 id="strHotelName">Property</h2><p id="strHotelPeriodLabel">Period</p></div>
+        <button class="quiet-button" id="closeStrHotel" type="button">Close</button>
+      </header>
+      <div class="str-hotel-controls" aria-label="Hotel STR controls">
+        <div class="str-grains" role="group" aria-label="Hotel STR grain">
+          <button type="button" data-strh-grain="week" aria-pressed="true">Weekly</button>
+          <button type="button" data-strh-grain="month" aria-pressed="false">Monthly</button>
+        </div>
+        <div class="str-windows" role="group" aria-label="Hotel trend window">
+          <button type="button" data-strh-window="8" aria-pressed="false">8</button>
+          <button type="button" data-strh-window="13" aria-pressed="true">13</button>
+          <button type="button" data-strh-window="26" aria-pressed="false">26</button>
+          <button type="button" data-strh-window="52" aria-pressed="false">52</button>
+        </div>
+        <label>Chart metric<select id="strHotelMetric" aria-label="Hotel chart metric">
+          <option value="revpar_index">RGI</option>
+          <option value="occupancy_index">MPI</option>
+          <option value="adr_index">ARI</option>
+          <option value="revpar">RevPAR</option>
+          <option value="occupancy">Occupancy</option>
+          <option value="adr">ADR</option>
+        </select></label>
+      </div>
+      <div class="str-hotel-status" id="strHotelStatus" role="status" aria-live="polite">Loading hotel market data.</div>
+      <section class="detail-values str-hotel-kpis" aria-label="Latest period market results">
+        <article><span>Occupancy</span><strong id="strhOcc">--</strong><small id="strhOccCs">Comp set --</small></article>
+        <article><span>ADR</span><strong id="strhAdr">--</strong><small id="strhAdrCs">Comp set --</small></article>
+        <article><span>RevPAR</span><strong id="strhRevpar">--</strong><small id="strhRevparCs">Comp set --</small></article>
+        <article><span>MPI</span><strong id="strhMpi">--</strong><small id="strhMpiChg">Change --</small></article>
+        <article><span>ARI</span><strong id="strhAri">--</strong><small id="strhAriChg">Change --</small></article>
+        <article><span>RGI</span><strong id="strhRgi">--</strong><small id="strhRgiRank">Rank --</small></article>
+      </section>
+      <section class="trend-panel str-hotel-chart-panel" aria-labelledby="strHotelChartTitle">
+        <div class="panel-heading">
+          <div><p class="eyebrow">Trailing trend</p><h3 id="strHotelChartTitle">Property vs comp set</h3></div>
+          <span id="strHotelChartNote"></span>
+        </div>
+        <div class="chart-wrap str-hotel-chart" id="strHotelChart" aria-label="Hotel STR trend chart"></div>
+      </section>
+      <section class="table-panel" aria-labelledby="strHotelMarketTitle">
+        <div class="panel-heading table-heading">
+          <div><p class="eyebrow">Period detail</p><h3 id="strHotelMarketTitle">Market vs comp set</h3></div>
+          <span>Newest period first</span>
+        </div>
+        <div class="table-scroll str-hotel-scroll">
+          <table class="str-hotel-table">
+            <thead><tr id="strHotelTableHead"></tr></thead>
+            <tbody id="strHotelTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="table-panel" aria-labelledby="strHotelRevTitle">
+        <div class="panel-heading table-heading">
+          <div><p class="eyebrow">Rooms revenue</p><h3 id="strHotelRevTitle">Actual vs budget vs forecast</h3></div>
+          <span id="strHotelRevNote">Summed from nightly ProfitSword facts over the same STR windows</span>
+        </div>
+        <div class="table-scroll str-hotel-scroll">
+          <table class="str-hotel-rev-table">
+            <thead><tr id="strHotelRevHead"></tr></thead>
+            <tbody id="strHotelRevBody"></tbody>
+          </table>
+        </div>
+        <div class="empty-state" id="strHotelRevEmpty" hidden>No nightly room facts are loaded for these periods yet. Run the daily backfill to populate this table.</div>
+      </section>
     </div>
   </dialog>
 

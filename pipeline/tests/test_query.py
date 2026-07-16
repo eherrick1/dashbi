@@ -504,3 +504,28 @@ class MarketQueryTest(unittest.TestCase):
                          [row["period_end"] for row in rows])
         self.assertEqual(
             1, len(query.market_trend("week", hotel_id=1, periods=1)))
+
+
+    def test_market_hotel_combines_series_and_windowed_revenue(self):
+        con = storage.connect()
+        for day, revenue in (("2026-06-21", 1000), ("2026-06-22", 1100)):
+            for scenario, factor in (("actual", 1.0), ("budget", 0.9), ("forecast", 0.95)):
+                con.execute("""
+                    INSERT INTO fact_room_daily
+                        (hotel_id, site_tag, date, scenario, available_rooms,
+                         occupied_rooms, rooms_revenue, source, loaded_at)
+                    VALUES (1, '079', ?, ?, 100, 80, ?, 'test', '2026-07-16')
+                """, (day, scenario, revenue * factor))
+        con.commit(); con.close()
+        result = query.market_hotel(1, "week", 3)
+        self.assertEqual(3, len(result["market"]))
+        self.assertEqual(1, len(result["revenue"]))
+        window = result["revenue"][0]
+        self.assertEqual("2026-06-21", window["period_start"])
+        self.assertEqual(7, window["period_days"])
+        self.assertAlmostEqual(2100.0, window["actual_rooms_revenue"])
+        self.assertAlmostEqual(1890.0, window["budget_rooms_revenue"])
+        self.assertAlmostEqual(1995.0, window["forecast_rooms_revenue"])
+        self.assertEqual(2, window["actual_days_with_data"])
+        with self.assertRaises(ValueError):
+            query.market_hotel(1, "bogus", 3)

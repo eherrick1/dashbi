@@ -314,6 +314,21 @@ def create_app(test_config=None):
             },
         })
 
+    @app.get("/api/v1/market/hotel")
+    def market_hotel():
+        hotel_id = _integer_arg("hotel_id", required=True, minimum=1)
+        grain = request.args.get("grain", "week")
+        periods = _integer_arg("periods", minimum=2, maximum=60) or 13
+        result = query.market_hotel(hotel_id, grain, periods)
+        return jsonify({
+            "data": result,
+            "meta": {
+                "hotel_id": hotel_id, "grain": grain, "periods": periods,
+                "revenue_source": "fact_room_daily_summed_to_str_windows",
+                "revenue_completeness": "check_days_with_data_vs_period_days",
+            },
+        })
+
     @app.get("/api/v1/pace/snapshots")
     def pace_snapshot_list():
         rows = query.pace_snapshots()

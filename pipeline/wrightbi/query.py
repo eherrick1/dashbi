@@ -915,3 +915,57 @@ def health():
         return bool(row and row[0] == 1)
     finally:
         con.close()
+
+
+def market_hotel(hotel_id, grain, periods=13):
+    """Return one hotel's STR series plus rooms revenue by scenario for the
+    same trailing period windows. Rooms revenue comes from fact_room_daily,
+    so weekly figures align exactly to the STR star report weeks."""
+    if grain not in MARKET_GRAINS:
+        raise ValueError(f"grain must be one of {', '.join(MARKET_GRAINS)}")
+    series_grain = "month" if grain == "ytd" else grain
+    market_rows = market_trend(series_grain, hotel_id, periods)
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        revenue_rows = con.execute("""
+            WITH windowed AS (
+                SELECT DISTINCT period_start, period_end
+                FROM fact_market
+                WHERE grain = ? AND hotel_id = ?
+                ORDER BY period_end DESC
+                LIMIT ?
+            )
+            SELECT w.period_start, w.period_end, d.scenario,
+                   SUM(d.rooms_revenue) AS rooms_revenue,
+                   SUM(d.occupied_rooms) AS occupied_rooms,
+                   COUNT(DISTINCT d.date) AS days_with_data
+            FROM windowed AS w
+            JOIN fact_room_daily AS d
+              ON d.hotel_id = ?
+             AND d.date BETWEEN w.period_start AND w.period_end
+            GROUP BY w.period_start, w.period_end, d.scenario
+            ORDER BY w.period_end
+        """, (series_grain, hotel_id, periods, hotel_id)).fetchall()
+    finally:
+        con.close()
+    revenue = {}
+    for row in revenue_rows:
+        key = (row["period_start"], row["period_end"])
+        entry = revenue.setdefault(key, {
+            "period_start": row["period_start"],
+            "period_end": row["period_end"],
+        })
+        scenario = row["scenario"]
+        entry[f"{scenario}_rooms_revenue"] = row["rooms_revenue"]
+        entry[f"{scenario}_occupied_rooms"] = row["occupied_rooms"]
+        entry[f"{scenario}_days_with_data"] = row["days_with_data"]
+    period_days = {}
+    for entry in revenue.values():
+        start = datetime.date.fromisoformat(entry["period_start"])
+        end = datetime.date.fromisoformat(entry["period_end"])
+        entry["period_days"] = (end - start).days + 1
+    return {
+        "market": market_rows,
+        "revenue": sorted(revenue.values(), key=lambda e: e["period_end"]),
+    }

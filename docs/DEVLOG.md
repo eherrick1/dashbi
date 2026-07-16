@@ -7,6 +7,34 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ## 2026-07-16
 
+### STR tab v3: trend matrix and hotel drill-down (owner review, same day)
+- Owner feedback on the mini-chart grid: too hard to digest. Direction: a
+  scorecard-like side-by-side, RGI default; a real per-hotel drill-down with
+  comp set and rooms revenue actual/budget/forecast; and no portfolio roll-up
+  numbers because each hotel stands alone.
+- Trends view is now a matrix: hotels as rows, trailing periods as columns,
+  cell = metric value tinted teal at/above 100 and red below (index metrics;
+  RevPAR/Occ/ADR render neutral). Worst trend first by least-squares slope,
+  slope arrow column at the right edge, 3+ streak badge on the hotel name.
+  Metric select on the panel; the 8/13/26/52 window picker carries over.
+- Hotel drill-down: clicking a hotel name anywhere in the STR tab opens a
+  full-screen overlay workspace with its own weekly/monthly toggle and window
+  picker; KPI strip for the latest period (property vs comp set plus MPI/ARI/
+  RGI with rank); one large trend chart with a metric select (property vs comp
+  set, or index vs parity); a period-by-period market table; and a rooms
+  revenue table (actual, budget, forecast, variances) summed from nightly
+  ProfitSword facts over the exact STR windows, with a days-coverage column
+  that flags partial periods.
+- New query market_hotel() and endpoint /api/v1/market/hotel. Revenue windows
+  come from fact_room_daily, so weekly actual/budget/forecast aligns to star
+  report weeks exactly. Until the daily backfill runs, the revenue table is
+  empty and says so; the coverage column guards against partial-week reads.
+- Portfolio summary cards now render only when one property is filtered; the
+  averaged all-hotel numbers are gone per owner direction.
+- 69 tests pass (new market_hotel test). jsdom smoke: matrix 11x13 with parity
+  tinting and streak flags, drill-down KPIs/chart/tables, weekly-monthly
+  switching inside the dialog, snapshot opener intact.
+
 ### STR Trends view: per-hotel diagnosis grid (owner follow-up, same day)
 - Owner direction: the STR tab must answer "which hotels are trending down in
   RGI, or up in MPI/ARI" at a glance, without losing the snapshot view.
