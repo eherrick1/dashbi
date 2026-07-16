@@ -13,10 +13,10 @@ const state = {
   cporShowAll: false, cporYear: null, cporStartMonth: null, cporEndMonth: null,
   cporLoadVersion: 0,
   strPeriods: [], strRows: [], strTrend: [], strGrain: "week",
-  strPeriodEnd: null, strSort: "revpar_index_change_pct",
+  strPeriodEnd: null, strSort: "revpar_index_change_pct", strSortDirection: "desc",
   strTrendMetric: "revpar_index", strExpanded: new Set(), strLoadVersion: 0,
-  strView: "snapshot", strWindow: 13, strMatrixMetric: "revpar_index",
-  strHotel: {id: null, name: "", grain: "week", window: 13, metric: "revpar_index", data: null, loadVersion: 0},
+  strView: "snapshot", strWindow: 13, strWindowByGrain: {week: 13, month: 12}, strMatrixMetric: "revpar_index",
+  strHotel: {id: null, name: "", view: "analysis", grain: "week", window: 13, windowByGrain: {week: 13, month: 12}, metric: "revpar_index", periodEnd: null, starPeriodEnd: null, data: null, loadVersion: 0},
 };
 
 const el = (id) => document.getElementById(id);
@@ -1348,6 +1348,7 @@ const STR_METRIC_LABELS = {
   revpar: "RevPAR", occupancy: "Occupancy", adr: "ADR",
 };
 const STR_GRAIN_LABELS = {week: "Weekly", month: "Monthly", ytd: "Year to date"};
+const STR_WINDOW_OPTIONS = {week: [8, 13, 26, 52], month: [6, 12, 24, 36]};
 const strPercent = (value) => value == null ? "--" : `${number(value, 1)}%`;
 const strIndex = (value) => value == null ? "--" : number(value, 1);
 const strChange = (value) => value == null ? "" : `${Number(value) > 0 ? "+" : ""}${number(value, 1)}%`;
@@ -1358,6 +1359,19 @@ const strMetricFormat = (metric, value) => {
   if (metric === "adr" || metric === "revpar") return money2(value);
   return strIndex(value);
 };
+
+function configureStrWindowButtons(selector, grain, selected) {
+  const values = STR_WINDOW_OPTIONS[grain] || [];
+  document.querySelectorAll(selector).forEach((button, index) => {
+    const value = values[index];
+    button.hidden = value == null;
+    if (value == null) return;
+    button.textContent = String(value);
+    if (selector === "[data-str-window]") button.dataset.strWindow = String(value);
+    else button.dataset.strhWindow = String(value);
+    button.setAttribute("aria-pressed", String(value === selected));
+  });
+}
 
 function strPeriodLabelText(period) {
   if (!period) return "";
@@ -1374,17 +1388,24 @@ function strPeriodOptionText(period) {
     const fmt = new Intl.DateTimeFormat("en", {month: "short", day: "numeric"});
     return `${fmt.format(parseIsoDate(period.period_start))} - ${fmt.format(parseIsoDate(period.period_end))}, ${period.year}`;
   }
-  if (period.grain === "ytd") return `YTD through ${new Intl.DateTimeFormat("en", {month: "short", day: "numeric"}).format(parseIsoDate(period.period_end))}, ${period.year}`;
+  if (period.grain === "ytd") return String(period.year);
   return `${monthName(period.month)} ${period.year}`;
 }
 
 function strGrainPeriods() {
-  return state.strPeriods.filter((period) => period.grain === state.strGrain);
+  const periods = state.strPeriods.filter((period) => period.grain === state.strGrain);
+  if (state.strGrain !== "ytd") return periods;
+  const latestByYear = new Map();
+  periods.forEach((period) => {
+    if (!latestByYear.has(period.year)) latestByYear.set(period.year, period);
+  });
+  return [...latestByYear.values()];
 }
 
 function populateStrPeriods() {
   const periods = strGrainPeriods();
   const select = el("strPeriod");
+  el("strPeriodControlLabel").textContent = state.strGrain === "ytd" ? "Year" : "Period";
   select.replaceChildren(...periods.map((period) => {
     const option = document.createElement("option");
     option.value = period.period_end;
@@ -1403,6 +1424,7 @@ async function setupStr() {
       const response = await api("/api/v1/market/periods");
       state.strPeriods = response.data;
     }
+    configureStrWindowButtons("[data-str-window]", state.strGrain, state.strWindow);
     populateStrPeriods();
     await loadStr();
   } catch (error) {
@@ -1421,17 +1443,20 @@ async function loadStr() {
   const hotelId = el("hotelSelect").value;
   const hotelParam = hotelId ? `&hotel_id=${hotelId}` : "";
   const trendGrain = state.strGrain === "ytd" ? "month" : state.strGrain;
+  const selectedPeriod = strGrainPeriods().find((period) => period.period_end === state.strPeriodEnd);
+  const trendPeriods = state.strGrain === "ytd" ? 60 : state.strWindow;
   try {
     const [market, trend] = await Promise.all([
       api(`/api/v1/market?grain=${state.strGrain}&period_end=${state.strPeriodEnd}${hotelParam}`),
-      api(`/api/v1/market/trend?grain=${trendGrain}&periods=${state.strWindow}${hotelParam}`),
+      api(`/api/v1/market/trend?grain=${trendGrain}&periods=${trendPeriods}${hotelParam}`),
     ]);
     if (version !== state.strLoadVersion) return;
     state.strRows = market.data;
-    state.strTrend = trend.data;
-    const period = strGrainPeriods().find((p) => p.period_end === state.strPeriodEnd);
+    state.strTrend = state.strGrain === "ytd" && selectedPeriod
+      ? trend.data.filter((row) => row.year === selectedPeriod.year)
+      : trend.data;
     el("strStatus").textContent = `${STR_GRAIN_LABELS[state.strGrain]} STR star report, ${state.strRows.length} properties. Indexes are base 100 = comp set parity.`;
-    el("strPeriodLabel").textContent = strPeriodLabelText(period);
+    el("strPeriodLabel").textContent = strPeriodLabelText(selectedPeriod);
     renderStr();
   } catch (error) {
     if (version !== state.strLoadVersion) return;
@@ -1495,7 +1520,14 @@ function renderStrTable() {
     return th;
   }));
   const sortKey = state.strSort;
-  const sorted = [...state.strRows].sort((a, b) => (b[sortKey] ?? -Infinity) - (a[sortKey] ?? -Infinity));
+  const sortFactor = state.strSortDirection === "asc" ? 1 : -1;
+  const sorted = [...state.strRows].sort((a, b) => {
+    const left = a[sortKey], right = b[sortKey];
+    if (left == null && right == null) return 0;
+    if (left == null) return 1;
+    if (right == null) return -1;
+    return sortFactor * (left - right);
+  });
   const fragments = [];
   sorted.forEach((row) => {
     const tr = document.createElement("tr");
@@ -1508,7 +1540,7 @@ function renderStrTable() {
     button.textContent = row.hotel_name;
     button.addEventListener("click", (event) => {
       event.stopPropagation();
-      openStrHotel(row.hotel_id, row.hotel_name);
+      openStrHotel(row.hotel_id, row.hotel_name, row.period_end, state.strGrain === "week" ? "week" : "month");
     });
     nameCell.append(button);
     tr.append(nameCell);
@@ -1618,6 +1650,12 @@ function renderStrTrendChart() {
   if (!rows.length) { wrap.replaceChildren(); el("strTrendNote").textContent = "No trend data loaded."; return; }
   const hotelSelected = Boolean(el("hotelSelect").value);
   const periodsInOrder = [...new Set(rows.map((row) => row.period_end))].sort();
+  const selectedYtd = state.strGrain === "ytd"
+    ? strGrainPeriods().find((period) => period.period_end === state.strPeriodEnd)
+    : null;
+  const scopeText = selectedYtd
+    ? `${selectedYtd.year} year-to-date, ${periodsInOrder.length} monthly points`
+    : `trailing ${periodsInOrder.length} periods`;
   const byHotel = new Map();
   rows.forEach((row) => {
     if (!byHotel.has(row.hotel_id)) byHotel.set(row.hotel_id, new Map());
@@ -1667,8 +1705,8 @@ function renderStrTrendChart() {
     const points = seriesFor((period) => hotelRows.get(period)?.[metric]);
     if (points.length > 1) svg.append(lineFor(points, "str-trend-line focus"));
     el("strTrendNote").textContent = compKey
-      ? `${STR_METRIC_LABELS[metric]}: property (solid) vs comp set (dashed), trailing ${periodsInOrder.length} periods.`
-      : `${STR_METRIC_LABELS[metric]} vs parity line, trailing ${periodsInOrder.length} periods.`;
+      ? `${STR_METRIC_LABELS[metric]}: property (solid) vs comp set (dashed), ${scopeText}.`
+      : `${STR_METRIC_LABELS[metric]} vs parity line, ${scopeText}.`;
   } else {
     byHotel.forEach((hotelRows) => {
       const points = seriesFor((period) => hotelRows.get(period)?.[metric]);
@@ -1679,7 +1717,7 @@ function renderStrTrendChart() {
       return values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : null;
     });
     if (averagePoints.length > 1) svg.append(lineFor(averagePoints, "str-trend-line focus"));
-    el("strTrendNote").textContent = `${STR_METRIC_LABELS[metric]} portfolio average (bold) with one line per property, trailing ${periodsInOrder.length} periods.`;
+    el("strTrendNote").textContent = `${STR_METRIC_LABELS[metric]} portfolio average (bold) with one line per property, ${scopeText}.`;
   }
   const firstLabel = svgNode("text", {x: left, y: height - 6, "text-anchor": "start", class: "chart-label"});
   firstLabel.textContent = new Intl.DateTimeFormat("en", {month: "short", day: "numeric"}).format(parseIsoDate(periodsInOrder[0]));
@@ -1702,10 +1740,14 @@ function renderStr() {
 }
 
 function applyStrView() {
+  const ytd = state.strGrain === "ytd";
+  if (ytd) state.strView = "snapshot";
   const trends = state.strView === "trends";
   document.querySelector(".str-columns").hidden = trends;
   el("strTrendsWrap").hidden = !trends;
-  document.querySelector(".str-windows").hidden = !trends;
+  el("strWindowControls").hidden = !trends || ytd;
+  el("strViewControls").hidden = ytd;
+  el("strSortLabel").hidden = trends;
   document.querySelectorAll("[data-str-view]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.strView === state.strView));
   });
@@ -1716,6 +1758,11 @@ document.querySelectorAll("[data-str-grain]").forEach((button) => button.addEven
   document.querySelectorAll("[data-str-grain]").forEach((candidate) => {
     candidate.setAttribute("aria-pressed", String(candidate === button));
   });
+  if (state.strGrain === "ytd") state.strView = "snapshot";
+  else {
+    state.strWindow = state.strWindowByGrain[state.strGrain];
+    configureStrWindowButtons("[data-str-window]", state.strGrain, state.strWindow);
+  }
   state.strPeriodEnd = null;
   populateStrPeriods();
   loadStr();
@@ -1727,6 +1774,11 @@ el("strPeriod").addEventListener("change", () => {
 el("strSort").addEventListener("change", () => {
   state.strSort = el("strSort").value;
   if (state.strView !== "trends") renderStrTable();
+});
+el("strSortDirection").addEventListener("change", () => {
+  state.strSortDirection = el("strSortDirection").value;
+  if (state.strView === "trends") renderStrMatrix();
+  else renderStrTable();
 });
 el("strTrendMetric").addEventListener("change", () => {
   state.strTrendMetric = el("strTrendMetric").value;
@@ -1750,6 +1802,27 @@ function strSlope(values) {
   const sumXX = points.reduce((s, [x]) => s + x * x, 0);
   const denominator = n * sumXX - sumX * sumX;
   return denominator ? (n * sumXY - sumX * sumY) / denominator : null;
+}
+
+function strTrendFit(values) {
+  const points = values.map((value, index) => [index, value]).filter(([, value]) => value != null);
+  if (points.length < 3) return values.map(() => null);
+  const n = points.length;
+  const sumX = points.reduce((sum, [x]) => sum + x, 0);
+  const sumY = points.reduce((sum, [, y]) => sum + y, 0);
+  const sumXY = points.reduce((sum, [x, y]) => sum + x * y, 0);
+  const sumXX = points.reduce((sum, [x]) => sum + x * x, 0);
+  const denominator = n * sumXX - sumX * sumX;
+  if (!denominator) return values.map(() => null);
+  const slope = (n * sumXY - sumX * sumY) / denominator;
+  const intercept = (sumY - slope * sumX) / n;
+  return values.map((value, index) => value == null ? null : intercept + slope * index);
+}
+
+function strTrendTolerance(metric, expected) {
+  if (metric.endsWith("_index")) return 1.5;
+  if (metric === "occupancy") return 1;
+  return Math.max(1.5, Math.abs(expected || 0) * 0.015);
 }
 
 function strStreak(values) {
@@ -1781,7 +1854,6 @@ function strMatrixFormat(metric, value) {
 function renderStrMatrix() {
   const rows = state.strTrend;
   const metric = state.strMatrixMetric;
-  const isIndex = metric.endsWith("_index");
   const periodsInOrder = [...new Set(rows.map((row) => row.period_end))].sort();
   const byHotel = new Map();
   rows.forEach((row) => {
@@ -1790,12 +1862,18 @@ function renderStrMatrix() {
   });
   const hotels = [...byHotel.values()].map((hotel) => {
     const series = periodsInOrder.map((period) => hotel.byPeriod.get(period)?.[metric] ?? null);
-    return {...hotel, series, slope: strSlope(series), streak: strStreak(series)};
-  }).sort((a, b) => (a.slope ?? Infinity) - (b.slope ?? Infinity));
+    return {...hotel, series, fitted: strTrendFit(series), slope: strSlope(series), streak: strStreak(series)};
+  }).sort((a, b) => {
+    if (a.slope == null && b.slope == null) return 0;
+    if (a.slope == null) return 1;
+    if (b.slope == null) return -1;
+    return state.strSortDirection === "asc" ? a.slope - b.slope : b.slope - a.slope;
+  });
 
   const unitWord = strTrendUnit() === "wk" ? "weeks" : "months";
+  const orderText = state.strSortDirection === "asc" ? "lowest trend first" : "highest trend first";
   el("strTrendsCaption").textContent =
-    `${STR_METRIC_LABELS[metric]}, trailing ${periodsInOrder.length} ${unitWord}, worst trend first. Click a hotel to drill down.`;
+    `${STR_METRIC_LABELS[metric]}, trailing ${periodsInOrder.length} ${unitWord}. Red is below that hotel's fitted trend; green is above. ${orderText}.`;
 
   const fmtHead = new Intl.DateTimeFormat("en", {month: "short", day: "numeric"});
   const headCells = [document.createElement("th")];
@@ -1822,12 +1900,16 @@ function renderStrMatrix() {
     button.className = "str-property";
     button.type = "button";
     button.textContent = hotel.name;
-    button.addEventListener("click", () => openStrHotel(hotel.id, hotel.name));
+    button.addEventListener("click", () => openStrHotel(
+      hotel.id, hotel.name, periodsInOrder[periodsInOrder.length - 1],
+      state.strGrain === "week" ? "week" : "month",
+    ));
     wrap.append(button);
     if (hotel.streak.length >= 3) {
       const flag = document.createElement("span");
       flag.className = `str-streak ${hotel.streak.direction > 0 ? "up" : "down"}`;
-      flag.textContent = `${hotel.streak.direction > 0 ? "up" : "down"} ${hotel.streak.length}`;
+      const cadence = state.strGrain === "week" ? "week" : "month";
+      flag.textContent = `${hotel.streak.length}-${cadence} ${hotel.streak.direction > 0 ? "increase" : "decline"}`;
       wrap.append(flag);
     }
     nameCell.append(wrap);
@@ -1838,8 +1920,17 @@ function renderStrMatrix() {
       const cell = document.createElement("span");
       cell.className = "mx-cell";
       if (value == null) cell.classList.add("empty");
-      else if (isIndex) cell.classList.add(value >= 100 ? "above" : "below");
-      else cell.classList.add("plain");
+      else {
+        const expected = hotel.fitted[index];
+        const difference = expected == null ? null : value - expected;
+        const tolerance = strTrendTolerance(metric, expected);
+        if (difference == null || Math.abs(difference) <= tolerance) cell.classList.add("trend-on");
+        else cell.classList.add(difference > 0 ? "trend-above" : "trend-below");
+        if (difference != null) {
+          const direction = difference >= 0 ? "above" : "below";
+          cell.title = `${number(Math.abs(difference), 1)} ${direction} this hotel's fitted trend`;
+        }
+      }
       cell.textContent = strMatrixFormat(metric, value);
       td.append(cell);
       tr.append(td);
@@ -1864,14 +1955,35 @@ function renderStrMatrix() {
 }
 
 // --- STR hotel drill-down ---------------------------------------------------
-function strhLatest() {
+function strhSelected() {
   const rows = state.strHotel.data ? state.strHotel.data.market : [];
-  return rows.length ? rows[rows.length - 1] : null;
+  if (!rows.length) return null;
+  return rows.find((row) => row.period_end === state.strHotel.periodEnd) || rows[rows.length - 1];
 }
 
-async function openStrHotel(hotelId, hotelName) {
+function strWindowForPeriod(grain, periodEnd, fallback) {
+  if (!periodEnd) return fallback;
+  const periods = state.strPeriods.filter((period) => period.grain === grain);
+  const index = periods.findIndex((period) => period.period_end === periodEnd);
+  if (index < 0) return fallback;
+  return STR_WINDOW_OPTIONS[grain].find((value) => value >= index + 1) || STR_WINDOW_OPTIONS[grain].at(-1);
+}
+
+async function openStrHotel(hotelId, hotelName, periodEnd = null, grain = null) {
   state.strHotel.id = hotelId;
   state.strHotel.name = hotelName;
+  state.strHotel.view = "analysis";
+  if (grain) state.strHotel.grain = grain;
+  state.strHotel.window = strWindowForPeriod(
+    state.strHotel.grain, periodEnd, state.strHotel.windowByGrain[state.strHotel.grain],
+  );
+  state.strHotel.windowByGrain[state.strHotel.grain] = state.strHotel.window;
+  state.strHotel.periodEnd = periodEnd;
+  state.strHotel.starPeriodEnd = null;
+  document.querySelectorAll("[data-strh-grain]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.strhGrain === state.strHotel.grain));
+  });
+  configureStrWindowButtons("[data-strh-window]", state.strHotel.grain, state.strHotel.window);
   el("strHotelName").textContent = hotelName;
   el("strHotelDialog").showModal();
   await loadStrHotel();
@@ -1895,11 +2007,26 @@ async function loadStrHotel() {
 }
 
 function renderStrHotelKpis() {
-  const latest = strhLatest();
-  el("strHotelPeriodLabel").textContent = latest
+  const rows = state.strHotel.data ? [...state.strHotel.data.market].reverse() : [];
+  if (!rows.some((row) => row.period_end === state.strHotel.periodEnd)) {
+    state.strHotel.periodEnd = rows.length ? rows[0].period_end : null;
+  }
+  const select = el("strHotelPeriod");
+  const fmt = new Intl.DateTimeFormat("en", {month: "short", day: "numeric"});
+  select.replaceChildren(...rows.map((row) => {
+    const option = document.createElement("option");
+    option.value = row.period_end;
+    option.textContent = state.strHotel.grain === "week"
+      ? `${fmt.format(parseIsoDate(row.period_start))} - ${fmt.format(parseIsoDate(row.period_end))}`
+      : `${monthName(row.month)} ${row.year}`;
+    return option;
+  }));
+  if (state.strHotel.periodEnd) select.value = state.strHotel.periodEnd;
+  const selected = strhSelected();
+  el("strHotelPeriodLabel").textContent = selected
     ? (state.strHotel.grain === "week"
-        ? `Latest week: ${longDate(latest.period_start)} - ${longDate(latest.period_end)}`
-        : `Latest month: ${monthName(latest.month)} ${latest.year}`)
+        ? `Selected week: ${longDate(selected.period_start)} - ${longDate(selected.period_end)}`
+        : `Selected month: ${monthName(selected.month)} ${selected.year}`)
     : "No STR periods loaded.";
   const setIndex = (id, value) => {
     const node = el(id);
@@ -1907,18 +2034,18 @@ function renderStrHotelKpis() {
     node.classList.remove("above", "below");
     if (value != null) node.classList.add(value >= 100 ? "above" : "below");
   };
-  el("strhOcc").textContent = latest ? strPercent(latest.occupancy) : "--";
-  el("strhOccCs").textContent = latest ? `Comp set ${strPercent(latest.compset_occupancy)}` : "Comp set --";
-  el("strhAdr").textContent = latest ? money2(latest.adr) : "--";
-  el("strhAdrCs").textContent = latest ? `Comp set ${money2(latest.compset_adr)}` : "Comp set --";
-  el("strhRevpar").textContent = latest ? money2(latest.revpar) : "--";
-  el("strhRevparCs").textContent = latest ? `Comp set ${money2(latest.compset_revpar)}` : "Comp set --";
-  setIndex("strhMpi", latest ? latest.occupancy_index : null);
-  el("strhMpiChg").textContent = latest ? `${strChange(latest.occupancy_index_change_pct)} change` : "Change --";
-  setIndex("strhAri", latest ? latest.adr_index : null);
-  el("strhAriChg").textContent = latest ? `${strChange(latest.adr_index_change_pct)} change` : "Change --";
-  setIndex("strhRgi", latest ? latest.revpar_index : null);
-  el("strhRgiRank").textContent = latest && latest.revpar_rank ? `Rank ${latest.revpar_rank}` : "Rank --";
+  el("strhOcc").textContent = selected ? strPercent(selected.occupancy) : "--";
+  el("strhOccCs").textContent = selected ? `Comp set ${strPercent(selected.compset_occupancy)}` : "Comp set --";
+  el("strhAdr").textContent = selected ? money2(selected.adr) : "--";
+  el("strhAdrCs").textContent = selected ? `Comp set ${money2(selected.compset_adr)}` : "Comp set --";
+  el("strhRevpar").textContent = selected ? money2(selected.revpar) : "--";
+  el("strhRevparCs").textContent = selected ? `Comp set ${money2(selected.compset_revpar)}` : "Comp set --";
+  setIndex("strhMpi", selected ? selected.occupancy_index : null);
+  el("strhMpiChg").textContent = selected ? `${strChange(selected.occupancy_index_change_pct)} change` : "Change --";
+  setIndex("strhAri", selected ? selected.adr_index : null);
+  el("strhAriChg").textContent = selected ? `${strChange(selected.adr_index_change_pct)} change` : "Change --";
+  setIndex("strhRgi", selected ? selected.revpar_index : null);
+  el("strhRgiRank").textContent = selected && selected.revpar_rank ? `Rank ${selected.revpar_rank}` : "Rank --";
 }
 
 function renderStrHotelChart() {
@@ -1959,6 +2086,21 @@ function renderStrHotelChart() {
   }
   const points = rows.map((row, index) => row[metric] == null ? null : [xFor(index), yFor(row[metric])]).filter(Boolean);
   if (points.length > 1) svg.append(lineFor(points, "str-trend-line focus"));
+  const labelEvery = rows.length <= 13 ? 1 : rows.length <= 26 ? 2 : 4;
+  rows.forEach((row, index) => {
+    const value = row[metric];
+    if (value == null || (index % labelEvery !== 0 && index !== rows.length - 1)) return;
+    const x = xFor(index), y = yFor(value);
+    svg.append(svgNode("circle", {cx: x, cy: y, r: 2.6, class: "str-point-marker"}));
+    const label = svgNode("text", {
+      x, y: y < top + 14 ? y + 13 : y - 7,
+      "text-anchor": "middle", class: "str-point-value",
+    });
+    label.textContent = metric === "occupancy"
+      ? `${number(value, 1)}%`
+      : (metric === "adr" || metric === "revpar") ? `$${number(value, 0)}` : number(value, 1);
+    svg.append(label);
+  });
   rows.forEach((row, index) => {
     if (index % Math.ceil(rows.length / 8) !== 0 && index !== rows.length - 1) return;
     const label = svgNode("text", {x: xFor(index), y: height - 6, "text-anchor": "middle", class: "chart-label"});
@@ -2062,11 +2204,82 @@ function renderStrHotelRevenue() {
   el("strHotelRevEmpty").hidden = revenue.length > 0;
 }
 
+function renderStrHotelReport() {
+  const rows = state.strHotel.data ? [...state.strHotel.data.market].reverse() : [];
+  const select = el("strStarPeriod");
+  const periodFmt = new Intl.DateTimeFormat("en", {month: "short", day: "numeric"});
+  if (!rows.some((row) => row.period_end === state.strHotel.starPeriodEnd)) {
+    state.strHotel.starPeriodEnd = rows.length ? rows[0].period_end : null;
+  }
+  select.replaceChildren(...rows.map((row) => {
+    const option = document.createElement("option");
+    option.value = row.period_end;
+    option.textContent = `${periodFmt.format(parseIsoDate(row.period_start))} - ${periodFmt.format(parseIsoDate(row.period_end))}`;
+    return option;
+  }));
+  if (state.strHotel.starPeriodEnd) select.value = state.strHotel.starPeriodEnd;
+  const row = rows.find((entry) => entry.period_end === state.strHotel.starPeriodEnd);
+  el("strStarDate").textContent = row
+    ? `${longDate(row.period_start)} - ${longDate(row.period_end)}`
+    : "No weekly STAR data loaded";
+
+  const metrics = [
+    {label: "Occupancy", index: "MPI", format: strPercent, value: "occupancy", comp: "compset_occupancy", indexValue: "occupancy_index", change: "occupancy_change_pct", compChange: "compset_occupancy_change_pct", indexChange: "occupancy_index_change_pct", rank: "occupancy_rank"},
+    {label: "ADR", index: "ARI", format: money2, value: "adr", comp: "compset_adr", indexValue: "adr_index", change: "adr_change_pct", compChange: "compset_adr_change_pct", indexChange: "adr_index_change_pct", rank: "adr_rank"},
+    {label: "RevPAR", index: "RGI", format: money2, value: "revpar", comp: "compset_revpar", indexValue: "revpar_index", change: "revpar_change_pct", compChange: "compset_revpar_change_pct", indexChange: "revpar_index_change_pct", rank: "revpar_rank"},
+  ];
+  const bodyRows = [];
+  if (row) metrics.forEach((metric) => {
+    const section = document.createElement("tr");
+    section.className = "str-star-metric";
+    const heading = document.createElement("th");
+    heading.colSpan = 5;
+    heading.textContent = metric.label;
+    section.append(heading);
+    bodyRows.push(section);
+    [
+      ["My Property", metric.format(row[metric.value]), row[metric.change], null],
+      ["Comp Set", metric.format(row[metric.comp]), row[metric.compChange], null],
+      [`Index (${metric.index})`, strIndex(row[metric.indexValue]), row[metric.indexChange], row[metric.rank]],
+    ].forEach(([label, value, change, rank]) => {
+      const tr = document.createElement("tr");
+      const name = document.createElement("th");
+      name.colSpan = 2;
+      name.scope = "row";
+      name.textContent = label;
+      const total = document.createElement("td");
+      total.textContent = value;
+      const changeCell = document.createElement("td");
+      const changeBadge = document.createElement("span");
+      changeBadge.className = `str-star-change ${change == null ? "flat" : change > 0 ? "up" : change < 0 ? "down" : "flat"}`;
+      changeBadge.textContent = change == null ? "--" : strChange(change);
+      changeCell.append(changeBadge);
+      const rankCell = document.createElement("td");
+      rankCell.textContent = rank || "--";
+      tr.append(name, total, changeCell, rankCell);
+      bodyRows.push(tr);
+    });
+  });
+  el("strStarBody").replaceChildren(...bodyRows);
+}
+
+function applyStrHotelView() {
+  const report = state.strHotel.view === "report";
+  el("strHotelAnalysis").hidden = report;
+  el("strHotelReport").hidden = !report;
+  document.querySelectorAll("[data-strh-analysis-control]").forEach((control) => { control.hidden = report; });
+  document.querySelectorAll("[data-strh-view]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.strhView === state.strHotel.view));
+  });
+}
+
 function renderStrHotel() {
+  applyStrHotelView();
   renderStrHotelKpis();
   renderStrHotelChart();
   renderStrHotelMarketTable();
   renderStrHotelRevenue();
+  renderStrHotelReport();
 }
 
 el("closeStrHotel").addEventListener("click", () => el("strHotelDialog").close());
@@ -2074,15 +2287,44 @@ el("strHotelMetric").addEventListener("change", () => {
   state.strHotel.metric = el("strHotelMetric").value;
   renderStrHotelChart();
 });
+el("strHotelPeriod").addEventListener("change", () => {
+  state.strHotel.periodEnd = el("strHotelPeriod").value;
+  renderStrHotelKpis();
+});
+el("strStarPeriod").addEventListener("change", () => {
+  state.strHotel.starPeriodEnd = el("strStarPeriod").value;
+  renderStrHotelReport();
+});
+document.querySelectorAll("[data-strh-view]").forEach((button) => button.addEventListener("click", () => {
+  state.strHotel.view = button.dataset.strhView;
+  if (state.strHotel.view === "report" && state.strHotel.grain !== "week") {
+    state.strHotel.grain = "week";
+    state.strHotel.window = state.strHotel.windowByGrain.week;
+    state.strHotel.periodEnd = null;
+    state.strHotel.starPeriodEnd = null;
+    document.querySelectorAll("[data-strh-grain]").forEach((grainButton) => {
+      grainButton.setAttribute("aria-pressed", String(grainButton.dataset.strhGrain === "week"));
+    });
+    configureStrWindowButtons("[data-strh-window]", "week", state.strHotel.window);
+    loadStrHotel();
+    return;
+  }
+  applyStrHotelView();
+  if (state.strHotel.view === "report") renderStrHotelReport();
+}));
 document.querySelectorAll("[data-strh-grain]").forEach((button) => button.addEventListener("click", () => {
   state.strHotel.grain = button.dataset.strhGrain;
+  state.strHotel.window = state.strHotel.windowByGrain[state.strHotel.grain];
+  state.strHotel.periodEnd = null;
   document.querySelectorAll("[data-strh-grain]").forEach((candidate) => {
     candidate.setAttribute("aria-pressed", String(candidate === button));
   });
+  configureStrWindowButtons("[data-strh-window]", state.strHotel.grain, state.strHotel.window);
   loadStrHotel();
 }));
 document.querySelectorAll("[data-strh-window]").forEach((button) => button.addEventListener("click", () => {
   state.strHotel.window = Number(button.dataset.strhWindow);
+  state.strHotel.windowByGrain[state.strHotel.grain] = state.strHotel.window;
   document.querySelectorAll("[data-strh-window]").forEach((candidate) => {
     candidate.setAttribute("aria-pressed", String(candidate === button));
   });
@@ -2094,11 +2336,13 @@ el("strMatrixMetric").addEventListener("change", () => {
 });
 
 document.querySelectorAll("[data-str-view]").forEach((button) => button.addEventListener("click", () => {
+  if (state.strGrain === "ytd") return;
   state.strView = button.dataset.strView;
   renderStr();
 }));
 document.querySelectorAll("[data-str-window]").forEach((button) => button.addEventListener("click", () => {
   state.strWindow = Number(button.dataset.strWindow);
+  state.strWindowByGrain[state.strGrain] = state.strWindow;
   document.querySelectorAll("[data-str-window]").forEach((candidate) => {
     candidate.setAttribute("aria-pressed", String(candidate === button));
   });

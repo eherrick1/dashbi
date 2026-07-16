@@ -5,13 +5,13 @@ prompt points at the repo docs and enforces the logging protocol, so the worker 
 oriented and records what they do. Work these roughly top to bottom; dependencies are
 noted in each and in `BACKLOG.md`.
 
-## Current checkpoint: STR tab v3 (matrix + drill-down), July 16, 2026 (end of day)
+## Current checkpoint: STR Data v6 deployed, July 16, 2026
 
 Use this prompt first in the next session. Older prompts below are historical.
 
 ```
 You are resuming work in the Wright.BI repo (github.com/eherrick1/dashbi, private,
-branch master). Read AGENTS.md first, then docs/ARCHITECTURE.md, the newest three
+branch master). Read AGENTS.md first, then docs/ARCHITECTURE.md, the newest eight
 DEVLOG entries, and docs/BACKLOG.md (POLISH-PACK is first). Follow the logging
 protocol.
 
@@ -21,35 +21,93 @@ us-central1) behind a shared dashboard password (owner holds it in
 pipeline/data/cloud_admin_token.txt, never committed). A 4:30 AM local scheduled
 task refreshes all sources nightly and publishes the SQLite artifact to GCS. The
 11-point scorecard is complete with STR market data; a Power Automate flow drops
-new STR star files into sample.data/str/. 64 tests: `python -m pytest -q` from
+new STR star files into sample.data/str/. 69 tests: `python -m pytest -q` from
 pipeline/.
 
-STR-WEEKLY-TAB is DONE and went through three owner-reviewed iterations on
-2026-07-16 (read the three newest DEVLOG entries; the design reference is
+STR-WEEKLY-TAB, STR-REPORT-POLISH, and STR-CONTROL-POLISH are DONE after five
+major owner-reviewed iterations, label polish, and deployment on 2026-07-16
+(read the seven newest DEVLOG entries; the original design reference is
 sample.data/STAR Dashboard Files.zip). Final shape: Snapshot view (sortable
 property table with expandable comp sets, MPI/ARI/RGI parity bar chart, trend
-chart) plus a Trends view (hotels x trailing-periods matrix, parity-tinted
-cells, worst least-squares slope first, 3+ streak badges, 8/13/26/52 window)
-plus a per-hotel drill-down overlay (KPIs vs comp set, large trend chart,
-period market table, rooms revenue actual/budget/forecast summed from nightly
-facts to exact STR windows via /api/v1/market/hotel). Portfolio roll-up cards
-render only when a single property is filtered; the owner considers each hotel
+chart) plus a Trends view (hotels x trailing-periods matrix, hotel-relative
+fitted-trend cell color, reversible slope order, 3+ streak badges, and
+cadence-specific windows) plus a per-hotel drill-down overlay (KPIs vs comp set,
+large trend chart, adaptive numeric point labels, period market table, rooms revenue
+actual/budget/forecast summed from nightly facts to exact STR windows via
+/api/v1/market/hotel). Portfolio roll-up cards render only when a single property
+is filtered; the owner considers each hotel
 its own thing. A portfolio-wide density redesign also shipped: sticky command
 bar, one-screen layouts, sticky table headers, tables scroll internally
-(owner direction recorded in docs/DASHBOARD_WORKSHOP.md). 69 tests pass.
+(owner direction recorded in docs/DASHBOARD_WORKSHOP.md).
 
-NOT LIVE YET. Next steps, in order:
-1. OWNER: redeploy (scripts/deploy_cloud_run.ps1) so everything above reaches
-   Cloud Run. Nothing built today is visible on the hosted URL until then.
-2. OWNER: run the daily backfill
+The hotel overlay still defaults to Analysis and now has a STAR report choice.
+That view uses the familiar Occupancy, ADR, and RevPAR blocks with real weekly
+Total, percent-change, and rank fields plus green and red change cells. The
+corporate workbook does not contain hotel-level daily competitive-set data or
+Running 28 Days by day of week. Do not synthesize those values; connect the
+individual property STAR workbook feed if the owner wants the full screenshot
+layout.
+
+Control semantics: Snapshot sorting has Ascending and Descending. Weekly windows
+are 8/13/26/52 and Monthly windows are 6/12/24/36, remembered separately in the
+portfolio and hotel views. YTD is a selected year, not a trailing window. The
+hotel Analysis KPI strip has a Period selector and must always match it; opening
+an older portfolio period carries that date into the hotel overlay.
+
+The navigation tab is named STR Data. Movement badges use explicit wording such
+as `3-week decline`; they count consecutive period-to-period movements in the
+selected metric and do not represent points or rank changes.
+
+LIVE: revision `wrightbi-00005-pz5` serves 100 percent of traffic. Deployment
+published artifact generation `1784223847587114`; `/readyz` reported that exact
+generation ready. Authenticated live Chrome verified every STR Data v6 path with
+zero severe console messages. The published database contained zero
+`demo_preview` rows.
+
+Current uncommitted change inventory:
+- `pipeline/wrightbi/templates/dashboard.html`: STR Data navigation name,
+  Snapshot/Trends and cadence controls, hotel Analysis period selector, and the
+  optional weekly STAR report structure.
+- `pipeline/wrightbi/static/dashboard.js`: reversible property and slope order,
+  hotel-relative fitted-trend colors, cadence-specific windows, year-based YTD,
+  explicit movement-streak wording, adaptive point labels, selected-period KPIs,
+  and STAR weekly-total rendering.
+- `pipeline/wrightbi/static/dashboard.css`: compact matrix and hotel-overlay
+  styling, trend residual colors, point labels, and classic STAR change colors.
+- `docs/ARCHITECTURE.md`, `docs/DASHBOARD_WORKSHOP.md`, `docs/BACKLOG.md`,
+  `docs/DEVLOG.md`, and this file: durable behavior, owner direction, work locks,
+  chronology, deployment evidence, and resume instructions.
+
+There are no query-layer, API, database-schema, parser, or test-file changes in
+this working-tree change set. Eight tracked files are modified and uncommitted.
+Cloud Run was source-deployed from this exact working tree, but the changes have
+not been committed or pushed to GitHub. The next person should review, commit,
+and push this checkpoint before making unrelated changes. Do not deploy an older
+checkout over revision `wrightbi-00005-pz5`.
+
+Validation inventory:
+- `python -m pytest -q` from `pipeline`: 69 passed.
+- `node --check pipeline/wrightbi/static/dashboard.js`: passed.
+- `git diff --check`: passed.
+- Production `/readyz`: status ok, artifact ready, generation
+  `1784223847587114`.
+- Authenticated production API: 75 market periods across month, week, and ytd.
+- Authenticated live Chrome: STR Data label, reverse sort, explicit streak badge,
+  trend residual colors, both cadence window sets, YTD years, period-aware KPIs,
+  point labels, and STAR report sections passed with zero severe console errors.
+- Published database audit: zero `demo_preview` rows.
+- No local Flask process was left listening on port 5087 at handoff.
+
+Next steps, in order:
+1. OWNER: run the daily backfill
    (ingest-profitsword-daily --start 2026-01-01 --end 2026-07-14) and publish
    the artifact. Until it runs, the drill-down rooms revenue table is empty by
    design and its coverage column flags partial weeks. Local dev copies of the
    db may contain source='demo_preview' rows in fact_room_daily (synthetic
    revenue seeded for a design preview); delete them if found, never publish.
-3. AGENT: after redeploy, verify the STR tab live (all three views) and that
-   drill-down revenue populates post-backfill.
-4. Owner review may produce STR design tweaks; treat the three 07-16 DEVLOG
+2. AGENT: after the backfill publish, verify that drill-down revenue coverage
+   populates without redeploying the Cloud Run revision.
+3. Owner review may produce STR design tweaks; treat the eight newest 07-16 DEVLOG
    entries as the pattern (he wants scorecard-style density, not mini-charts).
    Known optional follow-up: 4W/12W/T12 rolling grains are NOT in fact_market
    and were deliberately not synthesized; ingest them from star reports if the
@@ -62,8 +120,8 @@ future CEO exception view), and a CPOR department grouping to be built from the
 owner's P&Ls (arriving via Dropbox). Stage-two seams: per-user sign-in (IAP or
 similar), CONTEXT-NOTES, MCP-LAYER.
 
-Owner-side open items an agent should ask about, not do: redeploy and daily
-backfill (above), RevSync/Labor Sync question to Actabl (settles HE without
+Owner-side open items an agent should ask about, not do: daily backfill (above),
+RevSync/Labor Sync question to Actabl (settles HE without
 the API fee), P&L copies for the CPOR grouping. The revenue manager's STR tool
 has arrived and is no longer open.
 

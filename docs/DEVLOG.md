@@ -7,6 +7,96 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ## 2026-07-16
 
+### STR Data v6 handoff consolidated
+- Consolidated the complete owner-review sequence, file-by-file change inventory,
+  deployment revision and artifact generation, browser/API/test evidence, known
+  daily competitive-set limitation, remaining DailyExtended backfill, and exact
+  source-control state into the current HANDOFF_PROMPTS entry.
+- The Cloud Run source deployment contains the current eight-file working-tree
+  diff, but those changes are not committed or pushed to GitHub. The next worker
+  should review and commit this checkpoint before unrelated edits and must not
+  deploy an older checkout over revision `wrightbi-00005-pz5`.
+- Stopped the temporary local Flask server and verified nothing is listening on
+  port 5087. Production remained healthy at revision `wrightbi-00005-pz5`, 100
+  percent traffic, artifact generation `1784223847587114` ready.
+
+### STR Data v6 deployed to Cloud Run
+- Ran the idempotent `scripts/deploy_cloud_run.ps1` path after JavaScript,
+  whitespace, active gcloud project, local token/database, and all 69 tests
+  passed. It published database generation `1784223847587114`, retained the
+  existing Secret Manager token, refreshed the 4:30 AM nightly task, and
+  deployed revision `wrightbi-00005-pz5` with 100 percent traffic.
+- Production `/readyz` reports status `ok`, artifact status `ready`, GCS mode,
+  and the exact published generation. An authenticated market-period read
+  returned 75 periods across month, week, and ytd grains. The pre-publish audit
+  confirmed zero `demo_preview` rows in `fact_room_daily`.
+- Authenticated live Chrome verified STR Data, reversible sorting, the explicit
+  `3-week decline` badge, fitted-trend colors, 6/12/24/36 monthly choices, YTD
+  year choices with no trailing control, selected-period KPI updates, adaptive
+  chart labels, and all three STAR report metric sections. There were zero
+  severe console messages.
+- Live service: `https://wrightbi-u3zy5zun5a-uc.a.run.app`. The separate
+  historical DailyExtended backfill remains an owner-side POLISH-PACK step; it
+  is not required for STR market facts but determines rooms-revenue coverage in
+  the hotel drill-down.
+
+### STR tab v6: clear navigation and movement-streak labels
+- Renamed the navigation tab from STR market to STR Data at owner request.
+- Replaced ambiguous badges such as `down 3` with `3-week decline` or
+  `3-month decline`; upward streaks use the matching increase wording. The
+  badge means consecutive period-to-period movement in the selected metric,
+  not index points or rank movement.
+- JavaScript syntax and a live local browser check passed. The browser rendered
+  STR Data, the real LKP badge rendered `3-week decline`, and there were zero
+  severe console messages.
+
+### STR tab v5: reversible sort, cadence controls, and selected-period KPIs
+- Added an explicit Ascending or Descending control. Snapshot properties reverse
+  by the selected metric with missing values kept last. In Trends, the same
+  direction orders the fitted slopes lowest-first or highest-first; the unused
+  Snapshot Sort by control is hidden there.
+- Trailing choices now follow cadence. Weekly uses 8, 13, 26, and 52 periods;
+  Monthly uses 6, 12, 24, and 36. Each cadence remembers its own selection in
+  both the portfolio view and hotel overlay.
+- YTD is now a Year selector with one choice per loaded year. It selects the
+  latest available YTD record in that year, hides Snapshot/Trends and trailing
+  controls, and fixes the context chart to monthly points from the selected
+  year. Current data offers 2026 through May and full-year 2025.
+- The hotel Analysis overlay now includes a Period selector. The header and all
+  six KPI cards use that selected week or month instead of always showing the
+  newest result. Opening an older portfolio period carries that date into the
+  hotel and automatically chooses the smallest window that contains it.
+- Corrected the dialog label-width rule so all desktop hotel controls remain on
+  one compact row while mobile labels stay full width. Browser checks verified
+  reversed sorting, both window sets, YTD year behavior, older-period carryover,
+  KPI updates, and zero severe console messages. JavaScript syntax, Git
+  whitespace, and all 69 tests pass.
+
+### STR tab v4: familiar weekly report, contextual trend color, chart values
+- Owner supplied classic and current STAR screenshots. The hotel overlay still
+  defaults to Analysis and now offers an optional STAR report view using the
+  familiar Occupancy, ADR, and RevPAR sections with My Property, Comp Set,
+  Index, Total, percent change, and rank. Positive and negative changes use
+  green and red issue-scanning colors, and any of the loaded weekly periods can
+  be selected.
+- The corporate workbook contains the exact hotel-level weekly Total fields but
+  does not contain hotel-level Sunday-through-Saturday competitive-set data or
+  Running 28 Days by day of week. The report states that boundary and does not
+  synthesize the missing values. Connecting individual property STAR workbooks
+  is the honest path to the complete screenshot layout.
+- Trend matrix colors now compare each result with that hotel's least-squares
+  fitted trend, not with the fixed 100 parity threshold. A metric-aware neutral
+  band suppresses small noise; red means meaningfully below the hotel's trend,
+  green means above, and tooltips show the residual.
+- The hotel drill-down chart now draws point markers and numeric values on the
+  selected property line. It labels every point through 13 periods and samples
+  longer 26 and 52-period windows while always labeling the newest point.
+- Browser checks covered 11 matrix rows, both trend directions and neutral
+  cells, Analysis and STAR switching, Monthly-to-weekly report switching, all
+  51 weekly choices, red negative changes, 52-period adaptive labels, and zero
+  severe console messages. JavaScript syntax, Git whitespace, and all 69 tests
+  pass.
+
 ### STR tab v3: trend matrix and hotel drill-down (owner review, same day)
 - Owner feedback on the mini-chart grid: too hard to digest. Direction: a
   scorecard-like side-by-side, RGI default; a real per-hotel drill-down with

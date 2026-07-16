@@ -34,7 +34,7 @@
         <nav class="view-tabs" aria-label="Dashboard views" role="tablist">
           <button role="tab" aria-selected="true" data-view="daily">Daily pulse</button>
           <button role="tab" aria-selected="false" data-view="scorecard">Scorecard</button>
-          <button role="tab" aria-selected="false" data-view="str">STR market</button>
+          <button role="tab" aria-selected="false" data-view="str">STR Data</button>
           <button role="tab" aria-selected="false" data-view="outlook">Hotel outlook</button>
           <button role="tab" aria-selected="false" data-view="cpor">CPOR</button>
           <button role="tab" aria-selected="false" data-view="labor">Rooms labor</button>
@@ -181,11 +181,11 @@
             <p id="strPeriodLabel">Loading STR periods.</p>
           </div>
           <div class="str-controls" aria-label="STR market controls">
-            <div class="str-views" role="group" aria-label="STR view mode">
+            <div class="str-views" id="strViewControls" role="group" aria-label="STR view mode">
               <button type="button" data-str-view="snapshot" aria-pressed="true">Snapshot</button>
               <button type="button" data-str-view="trends" aria-pressed="false">Trends</button>
             </div>
-            <div class="str-windows" role="group" aria-label="Trend window" hidden>
+            <div class="str-windows" id="strWindowControls" role="group" aria-label="Trend window" hidden>
               <button type="button" data-str-window="8" aria-pressed="false">8</button>
               <button type="button" data-str-window="13" aria-pressed="true">13</button>
               <button type="button" data-str-window="26" aria-pressed="false">26</button>
@@ -196,8 +196,8 @@
               <button type="button" data-str-grain="month" aria-pressed="false">Monthly</button>
               <button type="button" data-str-grain="ytd" aria-pressed="false">YTD</button>
             </div>
-            <label>Period<select id="strPeriod" aria-label="STR period"></select></label>
-            <label>Sort by<select id="strSort" aria-label="Sort properties">
+            <label><span id="strPeriodControlLabel">Period</span><select id="strPeriod" aria-label="STR period"></select></label>
+            <label id="strSortLabel">Sort by<select id="strSort" aria-label="Sort properties">
               <option value="revpar_index_change_pct">RGI % change</option>
               <option value="revpar_index">RGI</option>
               <option value="occupancy_index">MPI</option>
@@ -205,6 +205,10 @@
               <option value="revpar">RevPAR</option>
               <option value="occupancy">Occupancy</option>
               <option value="adr">ADR</option>
+            </select></label>
+            <label>Direction<select id="strSortDirection" aria-label="Sort direction">
+              <option value="desc">Descending</option>
+              <option value="asc">Ascending</option>
             </select></label>
           </div>
         </div>
@@ -433,17 +437,21 @@
         <button class="quiet-button" id="closeStrHotel" type="button">Close</button>
       </header>
       <div class="str-hotel-controls" aria-label="Hotel STR controls">
-        <div class="str-grains" role="group" aria-label="Hotel STR grain">
+        <div class="str-views" role="group" aria-label="Hotel STR view">
+          <button type="button" data-strh-view="analysis" aria-pressed="true">Analysis</button>
+          <button type="button" data-strh-view="report" aria-pressed="false">STAR report</button>
+        </div>
+        <div class="str-grains" role="group" aria-label="Hotel STR grain" data-strh-analysis-control>
           <button type="button" data-strh-grain="week" aria-pressed="true">Weekly</button>
           <button type="button" data-strh-grain="month" aria-pressed="false">Monthly</button>
         </div>
-        <div class="str-windows" role="group" aria-label="Hotel trend window">
+        <div class="str-windows" id="strHotelWindowControls" role="group" aria-label="Hotel trend window">
           <button type="button" data-strh-window="8" aria-pressed="false">8</button>
           <button type="button" data-strh-window="13" aria-pressed="true">13</button>
           <button type="button" data-strh-window="26" aria-pressed="false">26</button>
           <button type="button" data-strh-window="52" aria-pressed="false">52</button>
         </div>
-        <label>Chart metric<select id="strHotelMetric" aria-label="Hotel chart metric">
+        <label data-strh-analysis-control>Chart metric<select id="strHotelMetric" aria-label="Hotel chart metric">
           <option value="revpar_index">RGI</option>
           <option value="occupancy_index">MPI</option>
           <option value="adr_index">ARI</option>
@@ -451,8 +459,10 @@
           <option value="occupancy">Occupancy</option>
           <option value="adr">ADR</option>
         </select></label>
+        <label data-strh-analysis-control>Period<select id="strHotelPeriod" aria-label="Hotel KPI period"></select></label>
       </div>
       <div class="str-hotel-status" id="strHotelStatus" role="status" aria-live="polite">Loading hotel market data.</div>
+      <div id="strHotelAnalysis">
       <section class="detail-values str-hotel-kpis" aria-label="Latest period market results">
         <article><span>Occupancy</span><strong id="strhOcc">--</strong><small id="strhOccCs">Comp set --</small></article>
         <article><span>ADR</span><strong id="strhAdr">--</strong><small id="strhAdrCs">Comp set --</small></article>
@@ -492,6 +502,20 @@
           </table>
         </div>
         <div class="empty-state" id="strHotelRevEmpty" hidden>No nightly room facts are loaded for these periods yet. Run the daily backfill to populate this table.</div>
+      </section>
+      </div>
+      <section class="str-star-report" id="strHotelReport" hidden aria-labelledby="strStarTitle">
+        <div class="str-star-heading">
+          <div><p class="eyebrow">Weekly performance at a glance</p><h3 id="strStarTitle">My property vs competitive set</h3></div>
+          <label>Week<select id="strStarPeriod" aria-label="STAR report week"></select></label>
+        </div>
+        <p class="str-star-source-note">Weekly totals are available today. Day-of-week and Running 28 Days detail will appear when the individual property STAR feed is connected.</p>
+        <div class="table-scroll str-star-scroll">
+          <table class="str-star-table">
+            <thead><tr><th colspan="2" id="strStarDate">Week</th><th>Total</th><th>% Chg</th><th>Rank</th></tr></thead>
+            <tbody id="strStarBody"></tbody>
+          </table>
+        </div>
       </section>
     </div>
   </dialog>

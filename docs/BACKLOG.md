@@ -132,9 +132,9 @@ not an agent task.
   night's rooms, rate, and variance per hotel without touching a filter.
 
 ### POLISH-PACK - Post-release small items - PARTIAL (code done, owner steps left)
-- **Scope:** (1) redeploy so the committed sign-in reload, localStorage
-  persistence, password wording, STR tab, and density redesign go live
-  (owner-side); (2) DONE 2026-07-16: the Scorecard period select defaults to the
+- **Scope:** (1) DONE 2026-07-16: redeployed sign-in reload, localStorage
+  persistence, password wording, STR Data through v6, and density redesign in
+  revision `wrightbi-00005-pz5`; (2) DONE 2026-07-16: the Scorecard period select defaults to the
   current calendar month; (3) owner-side: backfill
   daily history with `ingest-profitsword-daily --start 2026-01-01 --end 2026-07-14`
   and publish the artifact so Daily month grids have depth.
@@ -150,13 +150,53 @@ not an agent task.
   shape is Snapshot + Trends matrix + per-hotel drill-down with rooms revenue
   vs plan (see the three 2026-07-16 DEVLOG entries). 4W/12W/T12 rolling grains
   were not replicated; ingest from star reports later if the owner asks.
-- **Live when:** the owner redeploys and runs the daily backfill (POLISH-PACK
-  items); the drill-down revenue table stays empty until the backfill.
+- **Live:** deployed 2026-07-16 in revision `wrightbi-00005-pz5`. The drill-down
+  revenue table remains incomplete until the separate POLISH-PACK daily backfill.
 - **Data:** already loaded. `fact_market` week grain holds occupancy, ADR, and
   RevPAR values, comp set values, indexes, index changes, and ranks per hotel
   week since June 2025.
 - **Done when:** weekly index performance and trend lines are visible per hotel
   and portfolio-wide, and the tab reads only from the query layer.
+
+### STR-REPORT-POLISH - Familiar weekly STAR view and contextual trends - DONE 2026-07-16
+- **Goal:** preserve the current STR analysis default while adding an optional
+  weekly STAR-style hotel view, hotel-relative trend highlighting, and compact
+  values on the hotel trend chart.
+- **Data boundary:** the corporate workbook supplies hotel-level weekly totals,
+  comparisons, indexes, changes, and ranks. It does not supply hotel-level daily
+  competitive-set values or Running 28 Days by day of week. The UI must not
+  synthesize those missing STAR fields.
+- **Done when:** the hotel overlay has an optional weekly report layout from real
+  fields, the trend matrix highlights meaningful deviation from each hotel's own
+  fitted trend instead of parity, chart points have readable adaptive labels, and
+  tests plus handoff documentation are current.
+
+### STR-CONTROL-POLISH - Sort direction and period-aware controls - DONE 2026-07-16
+- **Goal:** make property sorting reversible, align trailing-window choices with
+  weekly and monthly cadence, make YTD a selected-year result, and ensure the
+  hotel KPI strip reflects an explicit selected period.
+- **Done when:** ascending and descending sort both work, Weekly uses 8/13/26/52,
+  Monthly uses 6/12/24/36, YTD has no trailing-window control, and selecting a
+  hotel period updates every KPI in the top strip.
+
+### STR-LABEL-POLISH - Clear STR navigation and streak wording - DONE 2026-07-16
+- **Goal:** rename the navigation tab to STR Data and replace ambiguous down/up
+  streak badges with cadence-specific decline or increase wording.
+- **Done when:** the tab reads STR Data and streak badges identify both their
+  length and whether they refer to weeks or months.
+
+### STR-LIVE-DEPLOY - Publish STR revisions to Cloud Run - DONE 2026-07-16
+- **Goal:** deploy the completed STR Data revisions through the idempotent Cloud
+  Run script and verify the authenticated live experience.
+- **Done when:** the new revision is ready, `/readyz` reports a ready artifact,
+  and a live browser confirms STR Data, cadence controls, report view, trend
+  labels, and period-aware hotel KPIs.
+
+### STR-V6-HANDOFF - Consolidate the deployed STR checkpoint - DONE 2026-07-16
+- **Goal:** give the next agent one complete inventory of behavior, files,
+  deployment evidence, validation, source-control state, and remaining work.
+- **Done when:** HANDOFF_PROMPTS, DEVLOG, and BACKLOG agree on the deployed
+  revision and the next worker can resume without reconstructing this session.
 
 ### CPOR-EXPLORER - Selectable line-item CPOR - DONE
 - **Goal:** restore flexible cost selection with safe item-tag identity and hotel

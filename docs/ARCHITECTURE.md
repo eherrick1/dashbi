@@ -307,6 +307,26 @@ so users can see whether `current_*` values mean certified actual or primary for
 The selected period loads first; the year trend loads asynchronously through
 `GET /api/v1/scorecard/history` so it cannot delay the operating table.
 
+The STR Data tab keeps Snapshot and Trends as portfolio-level analysis views. The Trends
+matrix colors each cell by its residual from that hotel's least-squares fitted trend,
+with metric-aware neutral tolerances, rather than by the fixed base-100 parity line.
+This exposes a hotel moving below its own normal trajectory even when it remains above
+100. Selecting a hotel opens Analysis by default and offers an optional weekly STAR
+report layout using the source-supported Total, percent-change, and rank fields for
+Occupancy, ADR, and RevPAR. The corporate workbook does not supply hotel-level daily
+competitive-set or Running 28 Days detail, so the UI labels that boundary and never
+synthesizes those fields. The drill-down trend chart uses adaptive point labels to
+preserve readability across 8, 13, 26, and 52-period windows.
+
+STR control semantics follow reporting cadence. Weekly trailing windows are 8, 13,
+26, and 52 weeks; Monthly windows are 6, 12, 24, and 36 months, with the selection
+remembered independently per cadence. YTD is not a trailing window. Its selector has
+one entry per loaded year and resolves to the latest available cumulative YTD row in
+that year, while its context chart uses only that year's loaded monthly points. Hotel
+Analysis has an explicit period selector; its header and KPI strip always describe
+that selected row. Opening a portfolio row carries its period into the hotel overlay
+and expands the trailing window only as far as needed to contain it.
+
 Booking pace is a fifth tab backed by explicit nightly SalesPaceRooms snapshots. It
 compares the same future stay window across two as-of dates and reports room and
 revenue pickup. `sales_pace_load` proves snapshot coverage even when the source returns

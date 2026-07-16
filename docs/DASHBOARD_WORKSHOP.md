@@ -327,3 +327,13 @@ from those statements rather than guessing from ProfitSword descriptions.
   simply get more table rows.
 - STR tab: keep the Wright.BI look, borrow the revenue manager's structure
   (cards, sortable property table, comp set expansion, parity chart, trends).
+- STAR familiarity: keep the hotel drill-down Analysis view as the default and
+  offer a separate weekly STAR report presentation with familiar metric blocks
+  and issue-colored change cells.
+- Trend color should reveal performance against each hotel's own trajectory,
+  not only whether an index is above or below 100. The drill-down trend line
+  should carry compact values at readable intervals.
+- STR period controls should follow cadence: 8/13/26/52 weeks,
+  6/12/24/36 months, and one fixed YTD result for the selected year. Sort order
+  must be reversible, and hotel summary KPIs must follow an explicit selected
+  period rather than always showing the newest data.
