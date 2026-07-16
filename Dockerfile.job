@@ -1,0 +1,27 @@
+# Nightly data-refresh worker image for a Cloud Run Job.
+# The web service uses ./Dockerfile (gunicorn). This image shares the same
+# wrightbi package but runs a batch entrypoint: hydrate the published SQLite
+# artifact from GCS, run the ProfitSword/HE/STR pulls, then publish it back.
+#
+# config.json is NOT baked in. It is mounted at runtime from Secret Manager at
+# /app/config.json (see docs/CLOUD_RUN_JOB_RUNBOOK.md). Credentials never live
+# in the image.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    WRIGHTBI_DB=/tmp/wrightbi.db
+
+WORKDIR /app
+
+COPY pipeline/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY pipeline/wrightbi ./wrightbi
+COPY scripts/job_entrypoint.sh ./job_entrypoint.sh
+RUN chmod +x ./job_entrypoint.sh
+
+RUN useradd --create-home --uid 10001 wrightbi
+USER 10001
+
+ENTRYPOINT ["./job_entrypoint.sh"]

@@ -549,6 +549,25 @@ def cmd_publish_database(a):
     return result["size"]
 
 
+def cmd_hydrate_database(a):
+    from .hosting import hydrate_database
+    hosting_cfg = config.load().get("hosting", {})
+    bucket_name = a.bucket or hosting_cfg.get("gcs_bucket")
+    object_name = (
+        a.object or hosting_cfg.get("gcs_object") or "artifacts/wrightbi.db"
+    )
+    if not bucket_name:
+        print("No GCS bucket configured; keeping the current local database.")
+        return 0
+    downloaded = hydrate_database(bucket_name, object_name)
+    print(
+        f"Hydrated local database from gs://{bucket_name}/{object_name}."
+        if downloaded else
+        f"No artifact at gs://{bucket_name}/{object_name}; starting fresh."
+    )
+    return 0
+
+
 def cmd_status(a):
     storage.init_db()
     print("DB:", config.db_path()); print("Counts:", storage.counts())
@@ -705,6 +724,11 @@ def main(argv=None):
     s.add_argument("--bucket", default=None)
     s.add_argument("--object", default=None)
     s.set_defaults(fn=cmd_publish_database)
+
+    s = sub.add_parser("hydrate-database")
+    s.add_argument("--bucket", default=None)
+    s.add_argument("--object", default=None)
+    s.set_defaults(fn=cmd_hydrate_database)
 
     sub.add_parser("status").set_defaults(fn=cmd_status)
 

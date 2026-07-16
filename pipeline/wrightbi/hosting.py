@@ -208,3 +208,50 @@ def publish_database(bucket_name, object_name="artifacts/wrightbi.db",
     finally:
         if temporary_path.exists():
             temporary_path.unlink()
+
+
+def hydrate_database(bucket_name=None, object_name=None, target_path=None,
+                     client=None):
+    """Download the current published artifact into the local store so an
+    ephemeral worker (a Cloud Run Job) refreshes on top of existing history
+    instead of an empty database.
+
+    Returns True when an artifact was downloaded, or False when no bucket is
+    configured or no object exists yet (a first run bootstraps a fresh
+    database). Raises only when a present artifact is unreadable or invalid,
+    so a corrupt remote copy fails the run instead of silently rebuilding.
+    """
+    cfg_hosting = {}
+    if not (bucket_name and object_name):
+        try:
+            cfg_hosting = config.load().get("hosting", {})
+        except Exception:
+            cfg_hosting = {}
+    bucket_name = (bucket_name or os.environ.get("WRIGHTBI_GCS_BUCKET")
+                   or cfg_hosting.get("gcs_bucket") or "").strip()
+    if not bucket_name:
+        LOG.info("No GCS bucket configured; hydrate skipped")
+        return False
+    object_name = (object_name or os.environ.get("WRIGHTBI_GCS_OBJECT")
+                   or cfg_hosting.get("gcs_object") or "artifacts/wrightbi.db")
+    target_path = Path(target_path or config.db_path())
+    client = client or _storage_client()
+    blob = client.bucket(bucket_name).blob(object_name)
+    if not blob.exists():
+        LOG.info("No artifact at gs://%s/%s; starting from a fresh database",
+                 bucket_name, object_name)
+        return False
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = target_path.with_name(
+        f".{target_path.name}.{os.getpid()}.hydrate"
+    )
+    try:
+        blob.download_to_filename(str(temporary_path))
+        validate_database(temporary_path)
+        os.replace(temporary_path, target_path)
+        LOG.info("Hydrated %s from gs://%s/%s generation %s",
+                 target_path, bucket_name, object_name, blob.generation)
+        return True
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()

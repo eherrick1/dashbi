@@ -34,6 +34,9 @@ class FakeBlob:
     def reload(self):
         return None
 
+    def exists(self):
+        return self.source_path.exists()
+
     def download_to_filename(self, destination):
         shutil.copyfile(self.source_path, destination)
 
@@ -133,6 +136,35 @@ class HostingArtifactTest(unittest.TestCase):
             self.assertEqual(target, Path(manager.target_path))
             self.assertEqual("7", manager.generation)
             hosting.validate_database(target)
+
+    def test_hydrate_downloads_current_artifact(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp, "published.db")
+            target = Path(temp, "local.db")
+            make_database(source, "Hydrated")
+            blob = FakeBlob(source, generation="5")
+            downloaded = hosting.hydrate_database(
+                "bucket", "artifact.db", target_path=target,
+                client=FakeClient(blob),
+            )
+            self.assertTrue(downloaded)
+            hosting.validate_database(target)
+            con = sqlite3.connect(target)
+            name = con.execute("SELECT name FROM dim_hotel").fetchone()[0]
+            con.close()
+            self.assertEqual("Hydrated", name)
+
+    def test_hydrate_missing_artifact_is_noop(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp, "local.db")
+            missing = Path(temp, "does_not_exist.db")
+            blob = FakeBlob(missing)
+            downloaded = hosting.hydrate_database(
+                "bucket", "artifact.db", target_path=target,
+                client=FakeClient(blob),
+            )
+            self.assertFalse(downloaded)
+            self.assertFalse(target.exists())
 
     def test_publish_uses_consistent_validated_backup(self):
         with tempfile.TemporaryDirectory() as temp:

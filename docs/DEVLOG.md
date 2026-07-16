@@ -7,6 +7,28 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ## 2026-07-16
 
+### Cloud Run Job for the nightly refresh (built, not yet deployed)
+- Added a serverless path to move the 4:30 AM refresh off the owner's laptop,
+  which is the sole writer today and silently misses runs when the machine is
+  asleep (no refresh_run row for 2026-07-16; live artifact stuck at the
+  2026-07-15 20:37 generation).
+- New code: `hosting.hydrate_database()` downloads the current published GCS
+  artifact into the local store, and a `wrightbi.cli hydrate-database` command
+  wraps it. This lets an ephemeral job refresh on top of existing history
+  instead of an empty database. Two hosting tests added.
+- New container: `Dockerfile.job` (batch image) with `scripts/job_entrypoint.sh`
+  running `hydrate-database` then `refresh --steps financials gss daily pace
+  publish`. STR is excluded until the star files land in GCS; the job hydrates
+  first so locally published STR is preserved. `cloudbuild.job.yaml` builds it.
+- Runbook: `docs/CLOUD_RUN_JOB_RUNBOOK.md` has the full gcloud sequence (config
+  secret mounted at /app/config.json, `wrightbi-refresh` service account with
+  bucket objectAdmin + secret accessor, Cloud Run Job, Cloud Scheduler at 04:30
+  America/Chicago, and retiring the local task).
+- Verification note: the Linux dev mount served stale copies of the three edited
+  files this session (the known truncation/lag gotcha), so the in-sandbox test
+  re-run reflected pre-edit content. The on-disk files are correct. Run
+  `python -m pytest -q` from `pipeline/` on Windows before deploying.
+
 ### STR Data v6 handoff consolidated
 - Consolidated the complete owner-review sequence, file-by-file change inventory,
   deployment revision and artifact generation, browser/API/test evidence, known

@@ -1,0 +1,13 @@
+# Build the nightly-refresh Job image with the dedicated Dockerfile.job.
+# The web service keeps building from ./Dockerfile via `gcloud run deploy --source`.
+#
+# Usage:
+#   gcloud builds submit --config cloudbuild.job.yaml \
+#     --substitutions _IMAGE=us-central1-docker.pkg.dev/capital-processor/wrightbi/wrightbi-refresh:latest .
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "Dockerfile.job", "-t", "${_IMAGE}", "."]
+images:
+  - "${_IMAGE}"
+options:
+  logging: CLOUD_LOGGING_ONLY
