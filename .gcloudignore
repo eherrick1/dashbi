@@ -12,7 +12,8 @@ HotelEffectivenessAPI.md
 dax_measures.txt
 docs
 sample.data
-scripts
+scripts/*
+!scripts/job_entrypoint.sh
 pipeline/.env
 pipeline/.env.example
 pipeline/.gitignore

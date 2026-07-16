@@ -74,7 +74,11 @@ def _apply_env(cfg, env):
 
 
 def load(path=None, env_path=None):
-    path = path or os.path.join(_HERE, "config.json")
+    # WRIGHTBI_CONFIG repoints the config file. A Cloud Run secret volume mounted
+    # onto /app/config.json would shadow the whole /app directory (hiding the
+    # wrightbi package and entrypoint), so the job mounts the secret in its own
+    # directory and points here with this override.
+    path = path or os.environ.get("WRIGHTBI_CONFIG") or os.path.join(_HERE, "config.json")
     if not os.path.exists(path):
         raise FileNotFoundError(
             f"No config at {path}. Copy config.example.json to config.json."

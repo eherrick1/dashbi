@@ -97,11 +97,15 @@ gcloud builds submit --config cloudbuild.job.yaml --substitutions _IMAGE=us-cent
 
 ### 7. Deploy the Cloud Run Job
 
-`--set-secrets` mounts the config secret as a file at `/app/config.json`, exactly
-where `config.load()` looks.
+`--set-secrets` mounts the config secret as a file. Do not mount it at
+`/app/config.json`: a Cloud Run secret volume mounts over the parent directory,
+so mounting into `/app` shadows the `wrightbi` package and the entrypoint and the
+container fails to start ("Application exec likely failed"). Mount it in its own
+directory (`/config/config.json`) and point `config.load()` there with
+`WRIGHTBI_CONFIG`.
 
 ```
-gcloud run jobs deploy wrightbi-refresh --image us-central1-docker.pkg.dev/capital-processor/wrightbi/wrightbi-refresh:latest --region us-central1 --service-account wrightbi-refresh@capital-processor.iam.gserviceaccount.com --set-env-vars WRIGHTBI_DB=/tmp/wrightbi.db,WRIGHTBI_GCS_BUCKET=capital-processor-wrightbi,WRIGHTBI_GCS_OBJECT=artifacts/wrightbi.db --set-secrets /app/config.json=wrightbi-config:latest --max-retries 1 --task-timeout 3600 --memory 2Gi --cpu 1 --project capital-processor
+gcloud run jobs deploy wrightbi-refresh --image us-central1-docker.pkg.dev/capital-processor/wrightbi/wrightbi-refresh:latest --region us-central1 --service-account wrightbi-refresh@capital-processor.iam.gserviceaccount.com --set-env-vars WRIGHTBI_DB=/tmp/wrightbi.db,WRIGHTBI_GCS_BUCKET=capital-processor-wrightbi,WRIGHTBI_GCS_OBJECT=artifacts/wrightbi.db,WRIGHTBI_CONFIG=/config/config.json --set-secrets /config/config.json=wrightbi-config:latest --max-retries 1 --task-timeout 3600 --memory 2Gi --cpu 1 --project capital-processor
 ```
 
 ### 8. Test it manually and watch it run

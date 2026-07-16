@@ -105,6 +105,28 @@ HE-ACCESS stays externally blocked. CONTEXT-NOTES and MCP-LAYER are stage two.
 Any dashboard redesign beyond these packages is an owner workshop discussion,
 not an agent task.
 
+### CLOUD-JOB - Move nightly refresh off the laptop - DONE 2026-07-16 (agent: opus-cloud-job)
+- **Goal:** run the nightly refresh as a Cloud Run Job on a Cloud Scheduler
+  trigger so it no longer depends on the owner's laptop Task Scheduler job at
+  4:30 AM.
+- **Scope:** follow `docs/CLOUD_RUN_JOB_RUNBOOK.md` end to end: enable APIs,
+  Artifact Registry repo, `wrightbi-config` secret, `wrightbi-refresh` service
+  account with bucket objectAdmin plus secret accessor, build the job image from
+  `Dockerfile.job`, deploy the `wrightbi-refresh` Cloud Run Job with config
+  mounted at `/app/config.json`, execute once to prove the artifact advances,
+  then create the `wrightbi-refresh-nightly` Scheduler trigger at 04:30
+  America/Chicago and force one run. STR stays out of the default job steps.
+- **Depends on:** SCHEDULER, HOSTING.
+- **Done when:** two cloud runs succeed and the GCS artifact generation advances
+  with `/readyz` reflecting it. Only then retire the local task. Do not disable
+  the local "Wright.BI Nightly Refresh" task before that.
+- **Completion checkpoint:** two clean cloud runs done (manual run 8 generation
+  1784234311765864, Scheduler-forced run 9 generation 1784234803674850),
+  `/readyz` reflects the latest. Five bring-up blockers fixed (ignore files,
+  secret mount shadowing /app, placeholder creds in the secret, /app/data
+  permissions, shell path handling). Local writer left ENABLED pending owner
+  decision. See DEVLOG 2026-07-16.
+
 ### DAILY-PULSE - Last-night rooms performance view - DONE
 - **Goal:** answer the owner's daily question: rooms sold last night, at what
   rate, versus forecast and budget. See docs/DASHBOARD_WORKSHOP.md "Owner

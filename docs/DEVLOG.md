@@ -7,6 +7,111 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ## 2026-07-16
 
+### Cloud Run Job for the nightly refresh (DEPLOYED and scheduled)
+Deployed the nightly refresh as Cloud Run Job `wrightbi-refresh` on project
+`capital-processor` / region `us-central1`, triggered by Cloud Scheduler
+`wrightbi-refresh-nightly` at 04:30 America/Chicago. Two clean cloud runs
+completed: run 8 (manual `jobs execute`, artifact generation 1784234311765864)
+and run 9 (Scheduler forced, generation 1784234803674850). `/readyz` on the live
+web service reflects the latest generation. Pipeline suite was green first (71
+passed).
+
+Resources created: Artifact Registry repo `wrightbi`; secret `wrightbi-config`
+(version 2 is the live one, see credential note below); service account
+`wrightbi-refresh@capital-processor.iam.gserviceaccount.com` with bucket
+`roles/storage.objectAdmin`, secret `roles/secretmanager.secretAccessor`, and
+job `roles/run.invoker`; the Cloud Run Job; the Scheduler trigger. The read-only
+web service account `wrightbi-dashboard` was left untouched.
+
+Five blockers in the committed setup had to be fixed to make the job actually run.
+The next person needs to know these:
+
+1. Build context excluded the entrypoint. `.gcloudignore` and `.dockerignore`
+   both excluded the whole `scripts/` directory (they were tuned for the web
+   `./Dockerfile`, which does not need scripts), but `Dockerfile.job` does
+   `COPY scripts/job_entrypoint.sh`. Changed the `scripts` line in both ignore
+   files to `scripts/*` plus `!scripts/job_entrypoint.sh` so only the entrypoint
+   is included.
+2. Secret mount shadowed the app. Mounting the config secret at
+   `/app/config.json` makes Cloud Run mount a volume over the whole `/app`
+   directory, hiding the `wrightbi` package and the entrypoint. The container
+   failed to start ("Application exec likely failed"). Fixed by mounting the
+   secret in its own directory `/config/config.json` and adding a `WRIGHTBI_CONFIG`
+   env override to `config.load()` (backward compatible; the web service does not
+   set it). Runbook step 7 updated to match.
+3. Secret held placeholder credentials. The committed `pipeline/config.json` has
+   `REPLACE_ME` ProfitSword creds; the real creds live in `pipeline/.env`, which
+   the local pipeline merges via `config.load()` but which is not present in the
+   container. Stored the merged config (the exact `config.load()` output) as
+   secret `wrightbi-config` version 2, so the job authenticates the same way the
+   laptop does. Version 1 still has placeholders; `:latest` points to version 2.
+   HE creds remain placeholders, which is fine because HE is not in the default
+   job steps.
+4. Token cache dir was not writable. `sources/profitsword.py` writes a token
+   cache under `config.data_dir()` = `/app/data`, which the uid 10001 runtime
+   user cannot create in the root-owned `/app`. Every data step failed with
+   `PermissionError: /app/data`. Added `mkdir -p /app/data && chown 10001:10001
+   /app/data` to `Dockerfile.job` before the `USER` switch. The DB itself is
+   already repointed to `/tmp/wrightbi.db` via `WRIGHTBI_DB`.
+5. Shell path handling. Passing `WRIGHTBI_DB=/tmp/wrightbi.db` through Git Bash
+   mangles it (MSYS path conversion turned `/tmp` into the Windows temp path, and
+   that mangled value overrode the Dockerfile ENV, so hydrate tried to mkdir a
+   `C:/Users/...` path inside Linux). In PowerShell a bare comma-separated
+   `--set-env-vars` value is parsed as an array and space-joined into one var.
+   Deploy from PowerShell with the whole `--set-env-vars` value quoted as a single
+   string. Runbook commands paste correctly in PowerShell that way.
+
+Observation, not changed: `cmd_refresh` runs the `publish` step even when earlier
+data steps fail. The two failed runs during bring-up still published the unchanged
+hydrated database and advanced the GCS generation. `validate_database` guards
+corruption, so this is safe, but a failed refresh advancing the generation with no
+new data is a latent surprise. Left as is; flag if it matters later.
+
+Local writer left enabled on purpose. The owner's Windows task "Wright.BI Nightly
+Refresh" is still Ready. The two-clean-runs gate is met, but when asked, the owner
+chose to leave it enabled for the night of 2026-07-16 as a fallback, so it was not
+touched. That means both the laptop and the cloud job publish at 04:30 (redundant,
+not harmful because each hydrates then republishes a validated artifact). To retire
+it later: `Disable-ScheduledTask -TaskName "Wright.BI Nightly Refresh"`. Keep the
+repo and gcloud on that machine for manual STR loads per the runbook.
+
+Files changed in this change set (for code review). Code and config:
+- `pipeline/wrightbi/config.py`: `config.load()` now honors a `WRIGHTBI_CONFIG`
+  env var to repoint the config file, falling back to the old `_HERE/config.json`.
+  Backward compatible; only the Cloud Run Job sets the var. This is the one
+  application-code change.
+- `Dockerfile.job`: create `/app/data` owned by uid 10001 before the `USER`
+  switch so the ProfitSword token cache is writable under the non-root user.
+- `.gcloudignore` and `.dockerignore`: replaced the blanket `scripts` exclusion
+  with `scripts/*` plus `!scripts/job_entrypoint.sh`, so the job image build can
+  COPY the entrypoint while still keeping the PowerShell helper scripts out of the
+  build context.
+
+Docs:
+- `docs/CLOUD_RUN_JOB_RUNBOOK.md`: step 7 corrected to mount the secret at
+  `/config/config.json` and set `WRIGHTBI_CONFIG`, with a note on why mounting at
+  `/app/config.json` breaks container start.
+- `docs/BACKLOG.md`: added the CLOUD-JOB item and marked it DONE with a completion
+  checkpoint.
+- `docs/DEVLOG.md`: this entry.
+
+Not part of this change set. The working tree also shows three modified dashboard
+files (`pipeline/wrightbi/static/dashboard.css`, `.../static/dashboard.js`,
+`.../templates/dashboard.html`). Those are the earlier uncommitted STR v6 working
+diff described in HANDOFF_PROMPTS, not this work. Review or commit them under that
+checkpoint, separately from the Cloud Run Job change.
+
+Cloud-side changes are not in git (they are gcloud provisioning, not code):
+Artifact Registry repo `wrightbi`, secret `wrightbi-config` (version 2 holds live
+credentials and is deliberately not in the repo), service account
+`wrightbi-refresh` and its three IAM bindings, the Cloud Run Job, and the Cloud
+Scheduler trigger. The full command sequence is in the runbook.
+
+Reviewer callouts: (1) no automated test was added for the new `WRIGHTBI_CONFIG`
+branch in `config.py`; the existing 71 tests still pass. Add one if the team wants
+coverage on the override. (2) The publish-on-partial-failure behavior noted above
+is pre-existing in `cmd_refresh`, not introduced here.
+
 ### Cloud Run Job for the nightly refresh (built, not yet deployed)
 - Added a serverless path to move the 4:30 AM refresh off the owner's laptop,
   which is the sole writer today and silently misses runs when the machine is
