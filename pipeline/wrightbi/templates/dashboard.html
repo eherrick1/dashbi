@@ -15,37 +15,32 @@
         <span class="brand-mark" aria-hidden="true">W</span>
         <span><strong>Wright.BI</strong><small>Portfolio intelligence</small></span>
       </a>
+      <nav class="view-tabs" aria-label="Dashboard views" role="tablist">
+        <button role="tab" aria-selected="true" data-view="daily">Daily pulse</button>
+        <button role="tab" aria-selected="false" data-view="scorecard">Scorecard</button>
+        <button role="tab" aria-selected="false" data-view="str">STR Data</button>
+        <button role="tab" aria-selected="false" data-view="outlook">Hotel outlook</button>
+        <button role="tab" aria-selected="false" data-view="pace">Booking pickup</button>
+        <span class="view-tabs-sep" aria-hidden="true"></span>
+        <button role="tab" aria-selected="false" data-view="deepdive" class="view-tab-deep">Deep dive</button>
+      </nav>
       <div class="topbar-actions">
-        <span class="system-status"><i aria-hidden="true"></i> Local data store</span>
+        <label id="periodFilter" hidden><span class="visually-hidden">Period</span><select id="periodSelect" aria-label="Reporting period"></select></label>
+        <label><span class="visually-hidden">Property</span><select id="hotelSelect" aria-label="Property"><option value="">All properties</option></select></label>
+        <button class="primary-button" id="refreshButton" type="button">Refresh</button>
+        <span class="system-status" title="Data is served from the local data store"><i aria-hidden="true"></i><span class="system-status-label"> Local data store</span></span>
         {% if auth_enabled %}<button class="quiet-button" id="authButton" type="button"><span class="wide-label">Sign in</span><span class="compact-label">Sign in</span></button>{% endif %}
       </div>
     </header>
 
     <main>
-      <section class="hero" aria-labelledby="pageTitle">
-        <div>
-          <p class="eyebrow" id="pageEyebrow">Daily operating pulse</p>
-          <h1 id="pageTitle">Last night's rooms</h1>
-        </div>
-        <p class="hero-copy" id="heroCopy">Rooms sold, rate, and revenue against the prior-day forecast and budget.</p>
-      </section>
 
-      <div class="commandbar" id="commandBar">
-        <nav class="view-tabs" aria-label="Dashboard views" role="tablist">
-          <button role="tab" aria-selected="true" data-view="daily">Daily pulse</button>
-          <button role="tab" aria-selected="false" data-view="scorecard">Scorecard</button>
-          <button role="tab" aria-selected="false" data-view="str">STR Data</button>
-          <button role="tab" aria-selected="false" data-view="outlook">Hotel outlook</button>
-          <button role="tab" aria-selected="false" data-view="cpor">CPOR</button>
-          <button role="tab" aria-selected="false" data-view="labor">Rooms labor</button>
-          <button role="tab" aria-selected="false" data-view="data">Data</button>
-          <button role="tab" aria-selected="false" data-view="pace">Booking pace</button>
-        </nav>
-        <div class="filters" aria-label="Dashboard filters">
-          <label id="periodFilter" hidden>Period<select id="periodSelect" aria-label="Reporting period"></select></label>
-          <label>Property<select id="hotelSelect" aria-label="Property"><option value="">All properties</option></select></label>
-          <button class="primary-button" id="refreshButton" type="button">Refresh</button>
-        </div>
+      <div class="deepdive-subnav" id="deepdiveSubnav" role="tablist" aria-label="Deep dive tools" hidden>
+        <span class="deepdive-subnav-label">Deep dive</span>
+        <button role="tab" aria-selected="true" data-subview="cpor">CPOR</button>
+        <button role="tab" aria-selected="false" data-subview="labor">Rooms labor</button>
+        <button role="tab" aria-selected="false" data-subview="data">Scorecard inputs</button>
+        <span class="deepdive-subnav-hint">Portfolio side-by-side comparison. Click a hotel to open its workspace.</span>
       </div>
 
       <div class="basis-banner monthly-content" id="basisBanner" role="status" aria-live="polite" hidden>
@@ -56,29 +51,23 @@
       <section class="daily-workspace" id="dailyPanel" aria-labelledby="dailyTitle">
         <div class="daily-header">
           <div>
-            <p class="eyebrow">Exception-first portfolio view</p>
-            <h2 id="dailyTitle">Last-night room results</h2>
+            <h2 id="dailyTitle">Rooms performance
+              <button class="info-tip" type="button" aria-label="How this view works" data-tip="Rooms sold, rate, and revenue against the prior-day forecast and budget for the selected window. Each stay date is compared with its prior-day ProfitSword snapshot; variances are actual minus comparison. Rows with issues sort first."></button>
+            </h2>
             <p id="dailyRangeLabel">Loading the most recent operating night.</p>
           </div>
-          <div class="daily-window" role="group" aria-label="Daily Pulse date window">
-            <button type="button" data-daily-days="1" aria-pressed="true">Last night</button>
-            <button type="button" data-daily-days="3" aria-pressed="false">Trailing 3</button>
-            <button type="button" data-daily-days="7" aria-pressed="false">Trailing 7</button>
+          <div class="daily-header-side">
+            <span class="daily-hint">Click a hotel to open its month</span>
+            <div class="daily-window" role="group" aria-label="Daily Pulse date window">
+              <button type="button" data-daily-days="1" aria-pressed="true">Last night</button>
+              <button type="button" data-daily-days="3" aria-pressed="false">Trailing 3</button>
+              <button type="button" data-daily-days="7" aria-pressed="false">Trailing 7</button>
+              <button type="button" data-daily-days="30" aria-pressed="false">Trailing 30</button>
+            </div>
           </div>
         </div>
         <div class="daily-status" id="dailyStatus" role="status" aria-live="polite">Loading Daily Pulse.</div>
-        <section class="summary-grid daily-summary" aria-label="Daily Pulse summary">
-          <article class="summary-card accent-card"><span>Rooms sold</span><strong id="dailyRooms">--</strong><small>Visible hotel-days</small></article>
-          <article class="summary-card"><span>Rooms revenue</span><strong id="dailyRevenue">--</strong><small>Visible hotel-days</small></article>
-          <article class="summary-card"><span>Below forecast</span><strong id="dailyForecastExceptions">--</strong><small>Hotel-days needing review</small></article>
-          <article class="summary-card"><span>Below budget</span><strong id="dailyBudgetExceptions">--</strong><small>Hotel-days needing review</small></article>
-          <article class="summary-card"><span>Reporting rows</span><strong id="dailyPropertyCount">--</strong><small id="dailyCoverageLabel">Active portfolio</small></article>
-        </section>
-        <section class="table-panel daily-table-panel" aria-labelledby="dailyTableTitle">
-          <div class="panel-heading table-heading">
-            <div><p class="eyebrow">Issues first</p><h2 id="dailyTableTitle">Hotel room performance</h2></div>
-            <span>Click a hotel to open its month</span>
-          </div>
+        <section class="table-panel daily-table-panel" aria-label="Hotel room performance">
           <div class="table-scroll daily-scroll">
             <table class="daily-table">
               <thead><tr id="dailyTableHead"></tr></thead>
@@ -92,9 +81,9 @@
       <section class="cpor-workspace" id="cporPanel" hidden aria-labelledby="cporTitle">
         <div class="cpor-header">
           <div>
-            <p class="eyebrow">Flexible cost comparison</p>
-            <h2 id="cporTitle">CPOR Explorer</h2>
-            <p>Select a ProfitSword item or a safe basket of account lines. CPOR is weighted across the full range.</p>
+            <h2 id="cporTitle">CPOR Explorer
+              <button class="info-tip" type="button" aria-label="How this view works" data-tip="Select a ProfitSword item or a safe basket of account lines. CPOR is weighted across the full range."></button>
+            </h2>
           </div>
           <div class="cpor-period-controls" aria-label="CPOR period range">
             <label>Year<select id="cporYear"></select></label>
@@ -225,7 +214,7 @@
           <section class="table-panel str-table-panel" aria-labelledby="strTableTitle">
             <div class="panel-heading table-heading">
               <div><p class="eyebrow">Index detail</p><h2 id="strTableTitle">Properties vs comp set</h2></div>
-              <span>Click a property to expand its comp set</span>
+              <span>Comp set shown under each value &middot; Click a property for its market workspace</span>
             </div>
             <div class="table-scroll str-scroll">
               <table class="str-table">
@@ -235,30 +224,6 @@
             </div>
             <div class="empty-state" id="strEmpty" hidden>No STR rows are loaded for this period.</div>
           </section>
-          <div class="str-charts">
-            <section class="trend-panel str-chart-panel" aria-labelledby="strIndexTitle">
-              <div class="panel-heading">
-                <div><p class="eyebrow">Parity scorecard</p><h2 id="strIndexTitle">MPI / ARI / RGI</h2></div>
-                <span>100 = comp set parity</span>
-              </div>
-              <div class="chart-wrap str-chart" id="strIndexChart" aria-label="Index scorecard chart"></div>
-            </section>
-            <section class="trend-panel str-chart-panel" aria-labelledby="strTrendTitle">
-              <div class="panel-heading">
-                <div><p class="eyebrow">Trailing trend</p><h2 id="strTrendTitle">Trend lines</h2></div>
-                <label class="str-trend-metric">Metric<select id="strTrendMetric" aria-label="Trend metric">
-                  <option value="revpar_index">RGI</option>
-                  <option value="occupancy_index">MPI</option>
-                  <option value="adr_index">ARI</option>
-                  <option value="revpar">RevPAR</option>
-                  <option value="occupancy">Occupancy</option>
-                  <option value="adr">ADR</option>
-                </select></label>
-              </div>
-              <div class="chart-wrap str-chart" id="strTrendChart" aria-label="STR trend chart"></div>
-              <p class="str-trend-note" id="strTrendNote">Portfolio average with one line per property.</p>
-            </section>
-          </div>
         </div>
         <section class="str-trends-grid-wrap" id="strTrendsWrap" hidden aria-labelledby="strTrendsTitle">
           <section class="table-panel str-matrix-panel">
@@ -289,10 +254,11 @@
 
       <section class="pace-workspace" id="pacePanel" hidden aria-labelledby="paceTitle">
         <div class="pace-intro">
-          <div><p class="eyebrow">On-the-books comparison</p><h2 id="paceTitle">Booking pace</h2></div>
-          <p>Compare nightly ProfitSword snapshots for the same future stay window. Totals include definite and tentative sales rooms.</p>
+          <div><h2 id="paceTitle">Booking pickup
+            <button class="info-tip" type="button" aria-label="How this view works" data-tip="On-the-books rooms and revenue and the pickup (change) between two ProfitSword snapshots for the same future stay window. This is snapshot-to-snapshot pickup, not versus same time last year. Totals include definite and tentative sales rooms."></button>
+          </h2></div>
         </div>
-        <div class="pace-controls" aria-label="Booking pace filters">
+        <div class="pace-controls" aria-label="Booking pickup filters">
           <label>Stay start<input id="paceStart" type="date"></label>
           <label>Stay end<input id="paceEnd" type="date"></label>
           <label>Current snapshot<select id="paceAsOf"></select></label>
@@ -300,7 +266,7 @@
           <button class="primary-button" id="paceLoadButton" type="button">Compare</button>
         </div>
         <div class="pace-status" id="paceStatus" role="status" aria-live="polite">Choose two loaded snapshots.</div>
-        <section class="summary-grid pace-summary" aria-label="Booking pace summary">
+        <section class="summary-grid pace-summary" aria-label="Booking pickup summary">
           <article class="summary-card accent-card"><span>On-the-books rooms</span><strong id="paceRooms">--</strong><small>Current snapshot</small></article>
           <article class="summary-card"><span>Room pickup</span><strong id="paceRoomPickup">--</strong><small>Since comparison snapshot</small></article>
           <article class="summary-card"><span>On-the-books revenue</span><strong id="paceRevenue">--</strong><small>Current snapshot</small></article>
@@ -324,16 +290,16 @@
       <section class="outlook-workspace" id="outlookPanel" hidden aria-labelledby="outlookTitle">
         <div class="outlook-header">
           <div>
-            <p class="eyebrow">Financial outlook</p>
-            <h2 id="outlookTitle">Hotel by month</h2>
-            <p>Revenue and GOP variance to budget. Select a month cell for financial detail.</p>
+            <h2 id="outlookTitle">Hotel outlook
+              <button class="info-tip" type="button" aria-label="How this view works" data-tip="Total operating revenue and GOP variance to budget by month (total hotel, not rooms only). Select a month cell for financial detail. Forecasts for the current month and next two months are expected every Thursday."></button>
+            </h2>
           </div>
           <div class="outlook-controls" aria-label="Hotel outlook controls">
             <label>Starting month<select id="outlookMonth"></select></label>
             <div class="outlook-horizons" role="group" aria-label="Outlook horizon">
-              <button type="button" data-horizon="month" aria-pressed="true">One month</button>
+              <button type="button" data-horizon="month" aria-pressed="false">One month</button>
               <button type="button" data-horizon="three" aria-pressed="false">Next 3</button>
-              <button type="button" data-horizon="rest" aria-pressed="false">Rest of year</button>
+              <button type="button" data-horizon="rest" aria-pressed="true">Rest of year</button>
               <button type="button" data-horizon="year" aria-pressed="false">Full year</button>
             </div>
           </div>
@@ -386,7 +352,9 @@
       </section>
       <section class="detail-lines" aria-labelledby="detailLinesTitle">
         <div class="detail-lines-heading">
-          <div><p class="eyebrow">Account investigation</p><h3 id="detailLinesTitle">P&amp;L account variances</h3></div>
+          <div><p class="eyebrow">Account investigation</p><h3 id="detailLinesTitle">P&amp;L account variances</h3>
+            <button class="detail-compare-link" id="detailCompareCpor" type="button">Compare across hotels in Deep dive &#9656;</button>
+          </div>
           <div class="detail-range-controls" aria-label="P and L account period range">
             <label>From<select id="detailFromMonth"></select></label>
             <label>Through<select id="detailThroughMonth"></select></label>
@@ -417,7 +385,13 @@
   <dialog id="dailyDrillDialog" class="daily-drill-dialog">
     <div class="daily-drill-shell">
       <header class="hotel-detail-header">
-        <div><p class="eyebrow">Daily room detail</p><h2 id="dailyDrillHotel">Property</h2><p id="dailyDrillPeriod">Month</p></div>
+        <div><p class="eyebrow">Daily room detail</p>
+          <div class="drill-hotel-line">
+            <button class="drill-hotel-arrow" id="dailyDrillPrevHotel" type="button" aria-label="Previous property">&#8249;</button>
+            <h2 id="dailyDrillHotel">Property</h2>
+            <button class="drill-hotel-arrow" id="dailyDrillNextHotel" type="button" aria-label="Next property">&#8250;</button>
+          </div>
+          <p id="dailyDrillPeriod">Month</p></div>
         <button class="quiet-button" id="closeDailyDrill" type="button">Close</button>
       </header>
       <div class="daily-drill-nav">
@@ -445,7 +419,7 @@
           <button type="button" data-strh-grain="week" aria-pressed="true">Weekly</button>
           <button type="button" data-strh-grain="month" aria-pressed="false">Monthly</button>
         </div>
-        <div class="str-windows" id="strHotelWindowControls" role="group" aria-label="Hotel trend window">
+        <div class="str-windows" id="strHotelWindowControls" role="group" aria-label="Chart trailing range (weeks/months)" data-strh-analysis-control>
           <button type="button" data-strh-window="8" aria-pressed="false">8</button>
           <button type="button" data-strh-window="13" aria-pressed="true">13</button>
           <button type="button" data-strh-window="26" aria-pressed="false">26</button>
