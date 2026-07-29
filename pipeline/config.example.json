@@ -68,6 +68,7 @@
   "str": {
     "weekly_password": "SET_IN_ENV",
     "monthly_password": "SET_IN_ENV",
+    "report_dir": "C:\\Users\\YOURNAME\\LKP Dropbox\\Your Name\\STR",
     "hotels": [
       {
         "str_number": "6004",

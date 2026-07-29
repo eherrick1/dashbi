@@ -270,6 +270,51 @@ def create_app(test_config=None):
             },
         })
 
+    @app.get("/api/v1/str/source")
+    def str_source_status():
+        """What is sitting in the STR drop folder versus what is loaded."""
+        from . import str_ingest
+        try:
+            scan = str_ingest.scan()
+        except Exception as error:
+            return jsonify({
+                "error": {"code": "str_folder_unavailable", "message": str(error)}
+            }), 503
+        return jsonify({
+            "data": scan,
+            "meta": {
+                "writable": hosting.hosted_artifact_status()["mode"] == "local",
+                "expected_cadence": "weekly, Wednesday or Thursday morning",
+            },
+        })
+
+    @app.post("/api/v1/str/refresh")
+    def str_refresh():
+        """Load any star reports in the drop folder that are not yet audited.
+
+        Only available when the app serves a local database. In hosted mode the
+        SQLite file is a read-only artifact downloaded from GCS, so a write here
+        would be silently discarded on the next refresh.
+        """
+        from . import str_ingest
+        if hosting.hosted_artifact_status()["mode"] != "local":
+            return jsonify({"error": {
+                "code": "read_only_artifact",
+                "message": "This deployment serves a published database. Run the "
+                           "scheduled refresh to load new star reports.",
+            }}), 409
+        try:
+            summary = str_ingest.ingest_directory(only_new=True)
+        except FileNotFoundError as error:
+            return jsonify({
+                "error": {"code": "str_folder_unavailable", "message": str(error)}
+            }), 503
+        summary["message"] = str_ingest.summary_text(summary)
+        return jsonify({
+            "data": summary,
+            "meta": {"only_new": True, "source": "str_star_report"},
+        })
+
     @app.get("/api/v1/market/periods")
     def market_period_list():
         rows = query.market_periods()

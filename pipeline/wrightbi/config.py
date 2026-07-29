@@ -62,6 +62,7 @@ def _apply_env(cfg, env):
         ),
         "WRIGHTBI_STR_WEEKLY_PASSWORD": ("str", "weekly_password"),
         "WRIGHTBI_STR_MONTHLY_PASSWORD": ("str", "monthly_password"),
+        "WRIGHTBI_STR_DIR": ("str", "report_dir"),
         "WRIGHTBI_ALERT_WEBHOOK": ("scheduler", "alert_webhook"),
         "WRIGHTBI_GCS_BUCKET": ("hosting", "gcs_bucket"),
         "WRIGHTBI_GCS_OBJECT": ("hosting", "gcs_object"),

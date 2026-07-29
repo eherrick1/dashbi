@@ -346,56 +346,32 @@ def cmd_ingest_str_file(a):
 
 def cmd_ingest_str_dir(a):
     """Bulk-load every STR star report in a folder. Skips files that fail so one
-    bad password or stray xlsx does not stop a historical backload."""
-    import glob, os
-    from .sources import str_reports
-    cfg = config.load().get("str", {})
-    crosswalk = {
-        str(h["str_number"]): h.get("site_tag")
-        for h in cfg.get("hotels", []) if h.get("site_tag")
-    }
-    paths = sorted(glob.glob(os.path.join(a.path, "*.xlsx")))
-    if not paths:
-        raise SystemExit(f"No .xlsx files found in {a.path}")
-    storage.init_db()
-    already_loaded = (
-        storage.logged_pull_endpoints("str")
-        if getattr(a, "only_new", False) else set()
+    bad password or stray xlsx does not stop a historical backload. The same
+    routine backs the dashboard's Check for updates button."""
+    from . import str_ingest
+    directory = str_ingest.report_directory(getattr(a, "path", None))
+    summary = str_ingest.ingest_directory(
+        directory, only_new=getattr(a, "only_new", False)
     )
-    loaded = failed = skipped_loaded = total_rows = 0
-    all_skipped = {}
-    for file_path in paths:
-        name = os.path.basename(file_path)
-        endpoint = "file:" + name
-        if endpoint in already_loaded:
-            print(f"  SKIP {name}  already audited")
-            skipped_loaded += 1
-            continue
-        try:
-            kind = str_reports.detect_kind(file_path)
-            password = cfg.get(f"{kind}_password")
-            if not password:
-                raise ValueError(f"no {kind} password configured")
-            workbook = str_reports.decrypt_workbook(file_path, password)
-            rows = str_reports.parse_workbook(workbook)
-            n, skipped = storage.upsert_market(rows, crosswalk)
-            all_skipped.update(skipped)
-            storage.log_pull("str", endpoint, {"kind": kind}, len(rows))
-            print(f"  OK   {name}  {kind}  {n} rows")
-            loaded += 1; total_rows += n
-        except Exception as error:
-            print(f"  FAIL {name}  {type(error).__name__}: {error}")
-            failed += 1
-    for str_number, hotel_name in sorted(all_skipped.items()):
+    if not summary["files_seen"]:
+        raise SystemExit(f"No .xlsx files found in {directory}")
+    for name in summary["already_loaded"]:
+        print(f"  SKIP {name}  already audited")
+    for entry in summary["loaded"]:
+        print(f"  OK   {entry['file']}  {entry['kind']}  {entry['rows']} rows")
+    for entry in summary["failed"]:
+        print(f"  FAIL {entry['file']}  {entry['error']}")
+    for str_number, hotel_name in sorted(summary["unmapped"].items()):
         print(f"  note: skipped unmapped STR# {str_number} ({hotel_name})")
     print(
-        f"Done. {loaded} file(s) loaded, {skipped_loaded} already audited, "
-        f"{failed} failed."
+        f"Done. {len(summary['loaded'])} file(s) loaded, "
+        f"{len(summary['already_loaded'])} already audited, "
+        f"{len(summary['failed'])} failed."
     )
     print("Counts:", storage.counts())
-    if failed and getattr(a, "fail_on_error", False):
-        raise RuntimeError(f"{failed} STR file(s) failed to ingest")
-    return total_rows
+    if summary["failed"] and getattr(a, "fail_on_error", False):
+        raise RuntimeError(f"{len(summary['failed'])} STR file(s) failed to ingest")
+    return summary["rows"]
 
 
 # ---------- unattended refresh ----------
@@ -688,7 +664,9 @@ def main(argv=None):
     s.set_defaults(fn=cmd_ingest_str_file)
 
     s = sub.add_parser("ingest-str-dir")
-    s.add_argument("path", help="Folder containing STR star .xlsx files")
+    s.add_argument("path", nargs="?", default=None,
+                   help="Folder containing STR star .xlsx files; defaults to "
+                        "str.report_dir in config.json")
     s.add_argument("--only-new", action="store_true",
                    help="Skip filenames already recorded in raw_pull")
     s.add_argument("--fail-on-error", action="store_true",
@@ -708,9 +686,9 @@ def main(argv=None):
                    default=12)
     s.add_argument("--pace-days", type=int, default=180)
     s.add_argument(
-        "--str-dir",
-        default=str(Path(config.project_root()).parent / "sample.data" / "str"),
-        help="Power Automate STR drop directory",
+        "--str-dir", default=None,
+        help="STR star report drop folder; defaults to str.report_dir in "
+             "config.json (WRIGHTBI_STR_DIR overrides)",
     )
     s.add_argument("--dry-run", action="store_true",
                    help="Print the dated step plan without pulling or writing")

@@ -199,9 +199,12 @@
               <option value="desc">Descending</option>
               <option value="asc">Ascending</option>
             </select></label>
+            <button type="button" class="str-check-button" id="strCheckButton"
+                    title="Look in the STR drop folder for star reports that are not loaded yet">Check for updates</button>
           </div>
         </div>
         <div class="str-status" id="strStatus" role="status" aria-live="polite">Loading STR market data.</div>
+        <div class="str-check-result" id="strCheckResult" role="status" aria-live="polite" hidden></div>
         <section class="summary-grid str-summary" aria-label="STR portfolio summary">
           <article class="summary-card"><span>Occupancy</span><strong id="strOcc">--</strong><small id="strOccChg">vs last period</small></article>
           <article class="summary-card"><span>ADR</span><strong id="strAdr">--</strong><small id="strAdrChg">vs last period</small></article>

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from wrightbi import hosting, query, storage
+from wrightbi import config, hosting, query, storage
 from wrightbi.api import create_app
 
 
@@ -344,6 +344,71 @@ class ApiTest(unittest.TestCase):
             "status_note": None,
             "year": 2025,
         }], periods["data"])
+
+    def test_str_source_reports_new_files_waiting_in_the_drop_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            open(os.path.join(folder, "WrightInvestmentsInc_20260718.xlsx"), "w").close()
+            open(os.path.join(folder, "WrightInvestmentsInc_20260725.xlsx"), "w").close()
+            with mock.patch.dict(os.environ, {"WRIGHTBI_STR_DIR": folder}), \
+                    mock.patch.object(
+                        storage, "logged_pull_endpoints",
+                        return_value={"file:WrightInvestmentsInc_20260718.xlsx"}):
+                body = self.client.get("/api/v1/str/source").get_json()
+
+        self.assertTrue(body["data"]["exists"])
+        self.assertEqual(
+            ["WrightInvestmentsInc_20260725.xlsx"], body["data"]["new_files"])
+        self.assertEqual(
+            "WrightInvestmentsInc_20260718.xlsx", body["data"]["latest_loaded"])
+        self.assertTrue(body["meta"]["writable"])
+
+    def test_str_refresh_loads_only_unaudited_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            open(os.path.join(folder, "WrightInvestmentsInc_20260718.xlsx"), "w").close()
+            open(os.path.join(folder, "WrightInvestmentsInc_20260725.xlsx"), "w").close()
+            parsed = [{
+                "str_number": "6004", "hotel_name": "Test", "grain": "week",
+                "year": 2026, "month": 7, "period_start": "2026-07-19",
+                "period_end": "2026-07-25",
+            }]
+            with mock.patch.dict(os.environ, {"WRIGHTBI_STR_DIR": folder}), \
+                    mock.patch.object(
+                        storage, "logged_pull_endpoints",
+                        return_value={"file:WrightInvestmentsInc_20260718.xlsx"}), \
+                    mock.patch.object(storage, "upsert_market", return_value=(13, {})), \
+                    mock.patch.object(storage, "log_pull"), \
+                    mock.patch(
+                        "wrightbi.sources.str_reports.decrypt_workbook",
+                        return_value=object()), \
+                    mock.patch(
+                        "wrightbi.sources.str_reports.parse_workbook",
+                        return_value=parsed), \
+                    mock.patch.object(
+                        config, "load",
+                        return_value={"str": {"weekly_password": "x",
+                                              "report_dir": folder, "hotels": []}}):
+                response = self.client.post("/api/v1/str/refresh")
+
+        body = response.get_json()
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(
+            ["WrightInvestmentsInc_20260718.xlsx"], body["data"]["already_loaded"])
+        self.assertEqual(
+            ["WrightInvestmentsInc_20260725.xlsx"],
+            [entry["file"] for entry in body["data"]["loaded"]])
+        self.assertEqual(13, body["data"]["rows"])
+        self.assertIn("week ending 2026-07-25", body["data"]["message"])
+
+    def test_str_refresh_is_refused_when_the_database_is_a_published_artifact(self):
+        with mock.patch.object(
+            hosting, "hosted_artifact_status",
+            return_value={"mode": "gcs", "status": "ready"},
+        ):
+            response = self.client.post("/api/v1/str/refresh")
+
+        self.assertEqual(409, response.status_code)
+        self.assertEqual(
+            "read_only_artifact", response.get_json()["error"]["code"])
 
     def test_admin_token_protects_api_but_not_health(self):
         client = create_app({"TESTING": True, "ADMIN_TOKEN": "secret"}).test_client()

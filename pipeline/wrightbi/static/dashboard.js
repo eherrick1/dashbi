@@ -55,14 +55,19 @@ const average = (rows, key) => {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 };
 
-async function api(path) {
+async function api(path, options = {}) {
   const headers = state.token ? {Authorization: `Bearer ${state.token}`} : {};
-  const response = await fetch(path, {headers});
+  const response = await fetch(path, {...options, headers});
   if (response.status === 401) {
     el("authDialog").showModal();
     throw new Error("API authorization is required.");
   }
-  if (!response.ok) throw new Error(`Request failed with status ${response.status}.`);
+  if (!response.ok) {
+    // Ingest endpoints explain themselves; surface their message, not a code.
+    const detail = await response.json().catch(() => null);
+    throw new Error(detail?.error?.message
+      || `Request failed with status ${response.status}.`);
+  }
   return response.json();
 }
 
@@ -1615,6 +1620,44 @@ async function setupStr() {
   }
 }
 
+function setStrCheckResult(message, tone) {
+  const box = el("strCheckResult");
+  box.hidden = !message;
+  box.className = `str-check-result${tone ? " " + tone : ""}`;
+  box.textContent = message || "";
+}
+
+// The star report lands in a synced folder every Wednesday or Thursday morning.
+// This loads whatever is there and not yet audited, then refreshes the view so
+// the new week is selectable without a page reload.
+async function checkStrUpdates() {
+  const button = el("strCheckButton");
+  button.disabled = true;
+  const original = button.textContent;
+  button.textContent = "Checking...";
+  setStrCheckResult("Checking the STR folder for new star reports.", "idle");
+  try {
+    const response = await api("/api/v1/str/refresh", {method: "POST"});
+    const summary = response.data;
+    setStrCheckResult(
+      summary.message + (summary.failed.length
+        ? " " + summary.failed.map((entry) => `${entry.file}: ${entry.error}`).join("; ")
+        : ""),
+      summary.failed.length ? "error" : (summary.loaded.length ? null : "idle"),
+    );
+    if (summary.loaded.length) {
+      state.strPeriods = [];
+      state.strPeriodEnd = null;
+      await setupStr();
+    }
+  } catch (error) {
+    setStrCheckResult(error.message, "error");
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+}
+
 async function loadStr() {
   const version = ++state.strLoadVersion;
   if (!state.strPeriodEnd) {
@@ -1800,6 +1843,7 @@ el("strPeriod").addEventListener("change", () => {
   state.strPeriodEnd = el("strPeriod").value;
   loadStr();
 });
+el("strCheckButton").addEventListener("click", checkStrUpdates);
 el("strSort").addEventListener("change", () => {
   state.strSort = el("strSort").value;
   if (state.strView !== "trends") renderStrTable();
