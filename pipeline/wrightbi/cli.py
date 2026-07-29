@@ -139,6 +139,46 @@ def cmd_ingest_pace_sample(a):
     print("Counts:", storage.counts())
 
 
+def _split_windows(start_date, end_date, length=31):
+    """Slice a date range into ProfitSword-sized pull windows (31 day cap)."""
+    windows = []
+    cursor = start_date
+    span = datetime.timedelta(days=length)
+    while cursor <= end_date:
+        window_end = min(cursor + span - datetime.timedelta(days=1), end_date)
+        windows.append((cursor, window_end))
+        cursor = window_end + datetime.timedelta(days=1)
+    return windows
+
+
+def _end_of_month(year, month):
+    return datetime.date(year + (month == 12), month % 12 + 1, 1) - \
+        datetime.timedelta(days=1)
+
+
+def _forecast_forward_end(a, today=None):
+    """Last stay date to pull live forecast for, or None when disabled.
+
+    Default is the end of next month: the daily drill-down opens on the current
+    month and pages one month forward, so that covers the calendar without
+    pulling a horizon nobody looks at.
+    """
+    if getattr(a, "no_forecast_forward", False):
+        return None
+    today = today or datetime.date.today()
+    explicit = getattr(a, "forecast_forward_end", None)
+    if explicit:
+        return datetime.date.fromisoformat(_iso_date(explicit))
+    months = getattr(a, "forecast_forward_months", None)
+    months = 1 if months is None else int(months)
+    if months < 0:
+        return None
+    target = datetime.date(today.year, today.month, 1)
+    for _ in range(months):
+        target = _end_of_month(target.year, target.month) + datetime.timedelta(days=1)
+    return _end_of_month(target.year, target.month)
+
+
 def cmd_ingest_profitsword_daily(a):
     from .sources.profitsword import ProfitSword
     start, end = map(_iso_date, (a.start, a.end))
@@ -171,7 +211,13 @@ def cmd_ingest_profitsword_daily(a):
         for scenario, dataset_id in scenarios:
             records = []
             if scenario == "forecast":
-                for stay_date in stay_dates:
+                # Tonight and beyond have no prior-day snapshot yet, so they are
+                # left to the forward pass below, which pulls the live forecast
+                # for the whole future window at once.
+                eligible = [d for d in stay_dates if d < datetime.date.today()]
+                if not eligible:
+                    continue
+                for stay_date in eligible:
                     stay = stay_date.isoformat()
                     as_of = (stay_date - datetime.timedelta(days=1)).isoformat()
                     batch = ps.pull_daily(
@@ -190,13 +236,57 @@ def cmd_ingest_profitsword_daily(a):
                     "dataset_id": dataset_id, "scenario": scenario,
                 }, len(records))
             rows = ps.normalize_daily(records, scenario)
+            # Forecast replaces only the range actually pulled, so the forward
+            # window written by the pass below is not clobbered.
+            if scenario == "forecast":
+                replace_start = start
+                replace_end = min(
+                    end_date,
+                    datetime.date.today() - datetime.timedelta(days=1),
+                ).isoformat()
+            else:
+                replace_start, replace_end = start, end
             count = storage.replace_room_daily(
-                site_tag, start, end, scenario, rows
+                site_tag, replace_start, replace_end, scenario, rows
             )
             print(
                 f"  {site_tag} {scenario:9} raw={len(records)} daily={count}"
             )
             total_raw += len(records); total_rows += count
+
+    # ---- forward forecast ----
+    # Tonight onward has no prior-day snapshot to take, so the live forecast is
+    # pulled as one window per site. This is what fills the grey "forecast to be
+    # sold" tiles on the daily drill-down calendar. Forecasts are never locked,
+    # so re-pulling simply replaces the window with the current view.
+    forward_end = _forecast_forward_end(a)
+    forecast_dataset = next(
+        (dataset_id for name, dataset_id in scenarios if name == "forecast"), None
+    )
+    if forward_end and forecast_dataset is not None:
+        today = datetime.date.today()
+        print(f"[forward forecast {today.isoformat()} .. {forward_end.isoformat()}]")
+        for site_tag, _ in sites:
+            for f_start, f_end in _split_windows(today, forward_end):
+                records = ps.pull_daily(
+                    f_start.isoformat(), f_end.isoformat(),
+                    forecast_dataset, site_tag
+                )
+                storage.log_pull("profitsword_daily", "DailyExtended", {
+                    "site_tag": site_tag, "start": f_start.isoformat(),
+                    "end": f_end.isoformat(), "dataset_id": forecast_dataset,
+                    "scenario": "forecast", "horizon": "forward",
+                }, len(records))
+                rows = ps.normalize_daily(records, "forecast")
+                count = storage.replace_room_daily(
+                    site_tag, f_start.isoformat(), f_end.isoformat(),
+                    "forecast", rows
+                )
+                print(
+                    f"  {site_tag} forecast+ raw={len(records)} daily={count}"
+                )
+                total_raw += len(records); total_rows += count
+
     print(
         f"Done. {total_raw} item-tag rows became {total_rows} hotel-day scenarios."
     )
@@ -400,6 +490,9 @@ def _scheduled_refresh_steps(a):
         ("daily", cmd_ingest_profitsword_daily, argparse.Namespace(
             start=prior_night.isoformat(), end=prior_night.isoformat(),
             site_tag=None, scenarios=None,
+            # Forward forecast for the drill-down calendar's grey tiles.
+            forecast_forward_months=a.forecast_forward_months,
+            forecast_forward_end=None, no_forecast_forward=False,
         )),
         ("pace", cmd_ingest_profitsword_pace, argparse.Namespace(
             start=as_of.isoformat(), end=pace_end.isoformat(),
@@ -629,6 +722,15 @@ def main(argv=None):
     s.add_argument("--site-tag", default=None)
     s.add_argument("--scenarios", default=None,
                    help="Comma-separated subset of actual,budget,forecast")
+    s.add_argument("--forecast-forward-months", type=int, default=1,
+                   help="Pull live forecast for future stay dates through the "
+                        "end of this many months ahead (0 = rest of this month, "
+                        "default 1 = end of next month)")
+    s.add_argument("--forecast-forward-end", default=None,
+                   help="Explicit last future stay date to forecast, overriding "
+                        "--forecast-forward-months")
+    s.add_argument("--no-forecast-forward", action="store_true",
+                   help="Skip the forward forecast pull entirely")
     s.set_defaults(fn=cmd_ingest_profitsword_daily)
 
     s = sub.add_parser("ingest-daily-sample")
@@ -685,6 +787,9 @@ def main(argv=None):
     s.add_argument("--financial-end-month", type=int, choices=range(1, 13),
                    default=12)
     s.add_argument("--pace-days", type=int, default=180)
+    s.add_argument("--forecast-forward-months", type=int, default=1,
+                   help="Pull live forecast for future stay dates through the "
+                        "end of this many months ahead (default 1)")
     s.add_argument(
         "--str-dir", default=None,
         help="STR star report drop folder; defaults to str.report_dir in "

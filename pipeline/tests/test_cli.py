@@ -1,4 +1,5 @@
 import argparse
+import datetime
 import os
 import tempfile
 import unittest
@@ -8,25 +9,42 @@ from unittest import mock
 from wrightbi import cli, storage
 
 
+class FrozenDate(datetime.date):
+    """datetime.date with a pinned today(), so forecast-window tests do not
+    change meaning as the calendar moves."""
+    TODAY = datetime.date(2026, 7, 16)
+
+    @classmethod
+    def today(cls):
+        return cls.TODAY
+
+
 class DailyCliTest(unittest.TestCase):
-    def test_forecast_ingest_requests_each_stay_date_as_of_prior_day(self):
-        args = argparse.Namespace(
-            start="2026-07-14", end="2026-07-15",
-            site_tag="079", scenarios="forecast",
-        )
+    def run_daily(self, args, scenarios=(("forecast", 1),)):
         adapter = mock.Mock()
-        adapter.scenarios.return_value = [("forecast", 1)]
+        adapter.scenarios.return_value = list(scenarios)
         adapter.pull_daily.return_value = []
         adapter.normalize_daily.return_value = []
-
         with mock.patch(
             "wrightbi.sources.profitsword.ProfitSword", return_value=adapter
-        ), mock.patch.object(cli.storage, "init_db"), mock.patch.object(
+        ), mock.patch.object(cli.datetime, "date", FrozenDate), mock.patch.object(
+            cli.storage, "init_db"
+        ), mock.patch.object(
             cli.storage, "replace_room_daily", return_value=0
         ), mock.patch.object(cli.storage, "log_pull"), mock.patch.object(
             cli.storage, "counts", return_value={}
         ), mock.patch("builtins.print"):
             cli.cmd_ingest_profitsword_daily(args)
+        return adapter
+
+    def test_forecast_ingest_requests_each_stay_date_as_of_prior_day(self):
+        # Both stay dates are in the past relative to the frozen today, so each
+        # takes its own prior-day snapshot. The forward pull is off here.
+        adapter = self.run_daily(argparse.Namespace(
+            start="2026-07-14", end="2026-07-15",
+            site_tag="079", scenarios="forecast",
+            no_forecast_forward=True,
+        ))
 
         self.assertEqual([
             mock.call(
@@ -39,6 +57,50 @@ class DailyCliTest(unittest.TestCase):
             ),
         ], adapter.pull_daily.call_args_list)
 
+    def test_forward_forecast_pulls_future_nights_as_one_live_window(self):
+        # Tonight onward has no prior-day snapshot to take, so it is pulled as a
+        # single as-of-now window through the end of next month.
+        adapter = self.run_daily(argparse.Namespace(
+            start="2026-07-14", end="2026-07-15",
+            site_tag="079", scenarios="forecast",
+            forecast_forward_months=1,
+        ))
+        forward = [call for call in adapter.pull_daily.call_args_list
+                   if "as_of_date" not in call.kwargs]
+
+        self.assertEqual([
+            mock.call("2026-07-16", "2026-08-15", 1, "079"),
+            mock.call("2026-08-16", "2026-08-31", 1, "079"),
+        ], forward)
+
+    def test_trailing_forecast_replace_stops_before_the_forward_window(self):
+        # The trailing window-replace must not delete forward forecast rows,
+        # which is why its end is clamped to last night.
+        adapter = mock.Mock()
+        adapter.scenarios.return_value = [("forecast", 1)]
+        adapter.pull_daily.return_value = []
+        adapter.normalize_daily.return_value = []
+        with mock.patch(
+            "wrightbi.sources.profitsword.ProfitSword", return_value=adapter
+        ), mock.patch.object(cli.datetime, "date", FrozenDate), mock.patch.object(
+            cli.storage, "init_db"
+        ), mock.patch.object(
+            cli.storage, "replace_room_daily", return_value=0
+        ) as replace, mock.patch.object(
+            cli.storage, "log_pull"
+        ), mock.patch.object(
+            cli.storage, "counts", return_value={}
+        ), mock.patch("builtins.print"):
+            cli.cmd_ingest_profitsword_daily(argparse.Namespace(
+                start="2026-07-10", end="2026-07-20",
+                site_tag="079", scenarios="forecast",
+                forecast_forward_months=0,
+            ))
+        trailing = [call.args[1:4] for call in replace.call_args_list
+                    if call.args[1] < "2026-07-16"]
+
+        self.assertEqual([("2026-07-10", "2026-07-15", "forecast")], trailing)
+
 
 class SchedulerCliTest(unittest.TestCase):
     def refresh_args(self, **overrides):
@@ -49,6 +111,8 @@ class SchedulerCliTest(unittest.TestCase):
             "financial_begin_month": 1,
             "financial_end_month": 12,
             "pace_days": 180,
+            "daily_days": 1,
+            "forecast_forward_months": 1,
             "str_dir": "C:/drop/str",
             "dry_run": False,
         }

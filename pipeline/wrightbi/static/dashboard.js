@@ -339,6 +339,7 @@ function renderDailyDrill() {
   const monthLabel = new Intl.DateTimeFormat("en", {month: "long", year: "numeric"}).format(monthDate);
   el("dailyDrillPeriod").textContent = `${monthLabel} room performance`;
   const byDate = new Map(state.dailyDrillRows.map((row) => [row.date, row]));
+  const todayText = localIsoDate(new Date());
   const cells = [];
   for (let index = 0; index < monthDate.getDay(); index += 1) {
     const blank = document.createElement("span"); blank.className = "daily-day blank"; cells.push(blank);
@@ -346,12 +347,18 @@ function renderDailyDrill() {
   for (let day = 1; day <= daysInMonth; day += 1) {
     const dateText = `${state.dailyDrillYear}-${String(state.dailyDrillMonth).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     const row = byDate.get(dateText);
+    // A night is "actual" once occupied rooms have posted. Everything else with
+    // a forecast is rooms still to be sold: shown, but deliberately inert.
+    // A past night showing only a forecast is a gap in the feed, not a plan, so
+    // it is called out rather than blending in with the future tiles.
+    const hasActual = row != null && row.actual_occupied_rooms != null;
+    const hasForecast = row != null && row.forecast_occupied_rooms != null;
+    const isPast = dateText < todayText;
     const card = document.createElement("article");
-    card.className = `daily-day ${row ? dailySignal(row) : "empty"}`;
+    card.className = `daily-day ${hasActual ? dailySignal(row)
+      : (hasForecast ? `forecast${isPast ? " unposted" : ""}` : "empty")}`;
     const dayLabel = document.createElement("strong"); dayLabel.textContent = String(day); card.append(dayLabel);
-    if (!row) {
-      const empty = document.createElement("span"); empty.textContent = "No loaded data"; card.append(empty);
-    } else {
+    if (hasActual) {
       const rooms = document.createElement("span"); rooms.textContent = `${number(row.actual_occupied_rooms)} rooms of ${number(row.actual_available_rooms)}`;
       const rate = document.createElement("span"); rate.textContent = `${percent(row.actual_occupancy)} occ | ${money2(row.actual_adr)} ADR`;
       const revenue = document.createElement("span"); revenue.textContent = `${currency(row.actual_rooms_revenue)} revenue`;
@@ -359,6 +366,17 @@ function renderDailyDrill() {
       variance.textContent = `Fcst ${signedNumber(row.occupied_rooms_vs_forecast)} rooms | ${signedCurrency(row.rooms_revenue_vs_forecast)}`;
       variance.className = Number(row.rooms_revenue_vs_forecast) >= 0 ? "positive" : "negative";
       card.append(rooms, rate, revenue, variance);
+    } else if (hasForecast) {
+      const rooms = document.createElement("span");
+      rooms.textContent = `${number(row.forecast_occupied_rooms)} rooms of ${number(row.forecast_available_rooms)}`;
+      const occupancy = document.createElement("span");
+      occupancy.textContent = `${percent(row.forecast_occupancy)} occ`;
+      const label = document.createElement("small");
+      label.className = "daily-forecast-label";
+      label.textContent = isPast ? "Forecast - not posted" : "Forecast";
+      card.append(rooms, occupancy, label);
+    } else {
+      const empty = document.createElement("span"); empty.textContent = "No loaded data"; card.append(empty);
     }
     cells.push(card);
   }
