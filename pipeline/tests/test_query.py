@@ -24,9 +24,10 @@ def financial_row(year, scenario, tag, amt=None, stat=None, site_tag="079", mont
     }
 
 
-def daily_row(scenario, available, occupied, revenue, date="2026-07-14"):
+def daily_row(scenario, available, occupied, revenue, date="2026-07-14",
+              site_tag="079"):
     return {
-        "site_tag": "079", "site_name": "Test Hotel 079", "date": date,
+        "site_tag": site_tag, "site_name": f"Test Hotel {site_tag}", "date": date,
         "scenario": scenario, "available_rooms": available,
         "occupied_rooms": occupied, "rooms_revenue": revenue,
         "source_as_of": "Jul 15 2026 12:19PM", "source": "test_daily",
@@ -75,6 +76,97 @@ class ScorecardQueryTest(unittest.TestCase):
     def tearDown(self):
         self.env.stop()
         self.temp.cleanup()
+
+    def _load_month(self, month, values, last_year=None):
+        """Add one certified month, optionally with a prior-year actual."""
+        rows = []
+        for scenario, tags in values.items():
+            for tag, value in tags.items():
+                rows.append(financial_row(
+                    2025, scenario, tag, month=month,
+                    stat=value if tag == "RF0001" else None,
+                    amt=None if tag == "RF0001" else value,
+                ))
+        for tag, value in (last_year or {}).items():
+            rows.append(financial_row(
+                2024, "actual", tag, month=month,
+                stat=value if tag == "RF0001" else None,
+                amt=None if tag == "RF0001" else value,
+            ))
+        storage.upsert_financial(rows)
+        storage.set_period_status(2025, month, "certified_actual", "test close")
+
+    def test_scorecard_range_sums_dollars_and_reweights_ratios(self):
+        self._load_month(
+            7,
+            {
+                "actual": {"TOTOPRV": 800, "TOTGOP": 240, "TOTRMEX": 300,
+                           "TOTRMPY": 120, "RF0001": 60},
+                "budget": {"TOTOPRV": 700, "TOTGOP": 175, "TOTRMEX": 280,
+                           "TOTRMPY": 110, "RF0001": 55},
+            },
+            last_year={"TOTOPRV": 900, "TOTGOP": 225, "TOTRMEX": 260,
+                       "TOTRMPY": 104, "RF0001": 52},
+        )
+
+        row = query.scorecard_range(2025, 6, 7)[0]
+        self.assertEqual(2000, row["current_revenue"])
+        self.assertEqual(1700, row["budget_revenue"])
+        self.assertEqual(600, row["current_gop"])
+        # Margins come from the summed dollars, not an average of the monthly
+        # margins, so a big month carries proportionally more weight.
+        self.assertAlmostEqual(600 / 2000, row["current_gop_margin"])
+        self.assertAlmostEqual(425 / 1700, row["budget_gop_margin"])
+        self.assertAlmostEqual(800 / 160, row["current_rooms_cpor"])
+        # Revenue beats budget by 300 and GOP by 175.
+        self.assertAlmostEqual(175 / 300, row["flow_through"])
+        self.assertAlmostEqual(175 / 300, row["gop_efficiency"])
+        self.assertEqual(1, row["has_last_year"])
+
+    def test_scorecard_range_flow_through_ignores_the_efficiency_deadband(self):
+        """vw_scorecard gates only gop_efficiency on a 100 dollar variance.
+        flow_through is a plain ratio, so a small non-zero variance still
+        reports one instead of collapsing to zero."""
+        self._load_month(
+            7,
+            {
+                "actual": {"TOTOPRV": 850, "TOTGOP": 200, "TOTRMEX": 300,
+                           "TOTRMPY": 120, "RF0001": 60},
+                "budget": {"TOTOPRV": 1000, "TOTGOP": 250, "TOTRMEX": 280,
+                           "TOTRMPY": 110, "RF0001": 55},
+            },
+            last_year={"TOTOPRV": 900, "TOTGOP": 225, "TOTRMEX": 260,
+                       "TOTRMPY": 104, "RF0001": 52},
+        )
+
+        row = query.scorecard_range(2025, 6, 7)
+        row = row[0]
+        # Revenue 2050 against budget 2000 is a 50 dollar variance: inside the
+        # deadband, so no efficiency reading, but flow-through is 60 / 50.
+        self.assertEqual(50, row["revenue_variance"])
+        self.assertIsNone(row["gop_efficiency"])
+        self.assertAlmostEqual(60 / 50, row["flow_through"])
+
+    def test_scorecard_range_drops_a_partial_prior_year_comparison(self):
+        """Month 7 has no 2024 actual. Summing only the months that do would
+        compare two months of this year against one of last."""
+        self._load_month(
+            7,
+            {
+                "actual": {"TOTOPRV": 800, "TOTGOP": 240, "TOTRMEX": 300,
+                           "TOTRMPY": 120, "RF0001": 60},
+                "budget": {"TOTOPRV": 700, "TOTGOP": 175, "TOTRMEX": 280,
+                           "TOTRMPY": 110, "RF0001": 55},
+            },
+        )
+
+        row = query.scorecard_range(2025, 6, 7)[0]
+        self.assertEqual(0, row["has_last_year"])
+        self.assertIsNone(row["last_year_revenue"])
+        # 2000 against a single month's 1100 would have indexed 1.82 and scored.
+        self.assertEqual(0, row["revenue_vs_last_year_index"])
+        self.assertEqual(0, row["score_revenue_vs_last_year"])
+        self.assertEqual(0, row["score_gop_vs_last_year"])
 
     def test_core_scorecard_math_and_prior_year_join(self):
         result = query.scorecard(2025, 6)
@@ -232,6 +324,99 @@ class ScorecardQueryTest(unittest.TestCase):
         count = con.execute("SELECT COUNT(*) FROM fact_room_daily").fetchone()[0]
         con.close()
         self.assertEqual(3, count)
+
+    def test_latest_daily_date_returns_newest_active_night(self):
+        self.assertIsNone(query.latest_daily_date())
+        for day in ("2026-07-13", "2026-07-14", "2026-07-15"):
+            storage.replace_room_daily(
+                "079", day, day, "actual",
+                [daily_row("actual", 100, 80, 8000, date=day)],
+            )
+        self.assertEqual("2026-07-15", query.latest_daily_date())
+
+    def test_latest_daily_date_ignores_forward_forecast_and_budget(self):
+        # Forecast runs forward past today so the drill-down calendar can show
+        # rooms still to be sold, and budget covers the whole year. Neither is
+        # an operating night: anchoring the daily view on them showed every
+        # hotel as incomplete on a future date.
+        for day in ("2026-07-27", "2026-07-28"):
+            storage.replace_room_daily(
+                "079", day, day, "actual",
+                [daily_row("actual", 100, 80, 8000, date=day)],
+            )
+        for day in ("2026-08-30", "2026-08-31"):
+            storage.replace_room_daily(
+                "079", day, day, "forecast",
+                [daily_row("forecast", 100, 75, 7500, date=day)],
+            )
+        storage.replace_room_daily(
+            "079", "2026-12-31", "2026-12-31", "budget",
+            [daily_row("budget", 100, 70, 7000, date="2026-12-31")],
+        )
+
+        self.assertEqual("2026-07-28", query.latest_daily_date())
+        self.assertEqual("2026-07-28", query.latest_daily_date(1))
+
+    def test_latest_daily_date_waits_for_a_majority_of_hotels(self):
+        # A refresh works through hotels one at a time. The first to land must
+        # not drag the portfolio view onto a night nobody else has.
+        storage.upsert_financial([{
+            "site_tag": "054", "site_name": "Second Hotel",
+            "item_tag": "TOTOPRV", "description": "Revenue",
+            "account_number": "", "stat_account": "",
+            "year": 2026, "month": 7, "scenario": "actual",
+            "stat": None, "amt": 10, "source": "test",
+        }])
+        for site in ("079", "054"):
+            storage.replace_room_daily(
+                site, "2026-07-27", "2026-07-27", "actual",
+                [daily_row("actual", 100, 80, 8000,
+                           site_tag=site, date="2026-07-27")],
+            )
+        storage.replace_room_daily(
+            "079", "2026-07-28", "2026-07-28", "actual",
+            [daily_row("actual", 100, 80, 8000, date="2026-07-28")],
+        )
+
+        # 1 of 2 is not a majority, so the portfolio holds at the 27th.
+        self.assertEqual("2026-07-27", query.latest_daily_date())
+        # That hotel's own drill-down still opens on its newest night.
+        self.assertEqual("2026-07-28", query.latest_daily_date(1))
+
+        storage.replace_room_daily(
+            "054", "2026-07-28", "2026-07-28", "actual",
+            [daily_row("actual", 100, 80, 8000,
+                       site_tag="054", date="2026-07-28")],
+        )
+        self.assertEqual("2026-07-28", query.latest_daily_date())
+
+    def test_latest_night_coverage_reports_a_partial_feed(self):
+        # One hotel racing ahead of the rest is what a half-finished refresh
+        # looks like, and it must not read as a complete night.
+        storage.replace_room_daily(
+            "079", "2026-07-27", "2026-07-27", "actual",
+            [daily_row("actual", 100, 80, 8000, date="2026-07-27")],
+        )
+        complete = query.latest_night_coverage()
+        self.assertEqual("2026-07-27", complete["date"])
+        self.assertTrue(complete["complete"])
+
+        storage.upsert_financial([{
+            "site_tag": "054", "site_name": "Second Hotel",
+            "item_tag": "TOTOPRV", "description": "Revenue",
+            "account_number": "", "stat_account": "",
+            "year": 2026, "month": 7, "scenario": "actual",
+            "stat": None, "amt": 10, "source": "test",
+        }])
+        storage.replace_room_daily(
+            "079", "2026-07-28", "2026-07-28", "actual",
+            [daily_row("actual", 100, 80, 8000, date="2026-07-28")],
+        )
+        partial = query.latest_night_coverage()
+        self.assertEqual("2026-07-28", partial["date"])
+        self.assertEqual(1, partial["posted"])
+        self.assertEqual(2, partial["active"])
+        self.assertFalse(partial["complete"])
 
     def test_cpor_catalog_and_weighted_multi_month_range(self):
         rows = []

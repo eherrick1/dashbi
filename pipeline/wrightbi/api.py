@@ -5,7 +5,7 @@ import os
 
 from flask import Flask, jsonify, render_template, request
 
-from . import hosting, query
+from . import auth, config, hosting, query, storage
 
 
 def _integer_arg(name, required=False, minimum=None, maximum=None):
@@ -37,14 +37,85 @@ def _date_arg(name, required=False):
         raise ValueError(f"Query parameter {name} must be an ISO date") from exc
 
 
+def _asset_version(app):
+    """Newest mtime across static files, so browsers refetch CSS/JS after a
+    deploy instead of serving a stale cached copy."""
+    newest = 0
+    static_folder = app.static_folder or ""
+    for name in os.listdir(static_folder) if os.path.isdir(static_folder) else []:
+        path = os.path.join(static_folder, name)
+        if os.path.isfile(path):
+            newest = max(newest, int(os.path.getmtime(path)))
+    return str(newest)
+
+
+def _publish_after_ingest(summary):
+    """Push the local database to GCS after a successful ingest.
+
+    Returns None when nothing was loaded or no bucket is configured. A publish
+    failure is reported, not raised: the star report is already safely in the
+    local store, and losing that result to a network error would be worse than
+    a stale hosted copy.
+    """
+    if not summary.get("loaded"):
+        return None
+    cfg = config.load().get("hosting", {}) or {}
+    bucket = os.environ.get("WRIGHTBI_GCS_BUCKET") or cfg.get("gcs_bucket")
+    if not bucket:
+        return {"status": "skipped", "reason": "no_bucket",
+                "note": "No GCS bucket is configured, so nothing was published."}
+    object_name = (os.environ.get("WRIGHTBI_GCS_OBJECT")
+                   or cfg.get("gcs_object") or "artifacts/wrightbi.db")
+    coverage = query.latest_night_coverage()
+    note = ""
+    if coverage["date"] and not coverage["complete"]:
+        note = (f"Note: {coverage['date']} has actuals for "
+                f"{coverage['posted']} of {coverage['active']} hotels, so the "
+                "published copy carries that gap too.")
+    try:
+        result = hosting.publish_database(bucket, object_name)
+    except Exception as error:
+        return {
+            "status": "failed", "bucket": bucket, "object": object_name,
+            "error": f"{type(error).__name__}: {error}",
+            "note": "The star report loaded locally, but publishing failed: "
+                    f"{type(error).__name__}. The hosted copy is unchanged.",
+        }
+    storage.log_pull("hosting", f"gs://{bucket}/{object_name}", {
+        "generation": result["generation"], "status": "published",
+        "trigger": "str_check_for_updates",
+    }, result["size"])
+    return {
+        "status": "published", "coverage": coverage,
+        "note": ("Published to the hosted copy. " + note) if note
+                else "Published to the hosted copy.",
+        **result,
+    }
+
+
 def create_app(test_config=None):
     app = Flask(__name__)
     app.config.from_mapping(
         ADMIN_TOKEN=os.environ.get("ADMIN_TOKEN", ""),
+        # Hashed, expiring guest tokens. Published as a Secret Manager-backed
+        # env var so revoking one viewer never disturbs the owner token.
+        GUEST_TOKENS=os.environ.get(auth.ENV_VAR, ""),
         MOCKUPS_ENABLED=os.environ.get("WRIGHTBI_MOCKUPS", "") == "1",
     )
     if test_config:
         app.config.update(test_config)
+
+    # Parse the guest list once, at startup. A malformed list stops this
+    # revision from booting instead of quietly serving with no guest access,
+    # and Cloud Run keeps the previous healthy revision in that case.
+    app.config["GUEST_TOKEN_ENTRIES"] = auth.parse(app.config.get("GUEST_TOKENS", ""))
+
+    asset_version = _asset_version(app)
+
+    @app.url_defaults
+    def _versioned_static(endpoint, values):
+        if endpoint == "static":
+            values.setdefault("v", asset_version)
 
     @app.before_request
     def refresh_database_artifact():
@@ -53,20 +124,36 @@ def create_app(test_config=None):
     @app.before_request
     def require_api_token():
         expected = app.config.get("ADMIN_TOKEN", "")
-        if not expected or not request.path.startswith("/api/"):
+        guests = app.config.get("GUEST_TOKEN_ENTRIES", [])
+        # Either credential turns auth on. Keying this off ADMIN_TOKEN alone
+        # would serve a guest-token-only deployment wide open, silently
+        # ignoring the very list it was told to enforce.
+        if not (expected or guests) or not request.path.startswith("/api/"):
             return None
-        supplied = request.headers.get("Authorization", "")
+        header = request.headers.get("Authorization", "")
         prefix = "Bearer "
-        if not supplied.startswith(prefix) or not hmac.compare_digest(
-            supplied[len(prefix):], expected
-        ):
-            return jsonify({
-                "error": {
-                    "code": "unauthorized",
-                    "message": "A valid bearer token is required.",
-                }
-            }), 401
-        return None
+        supplied = header[len(prefix):] if header.startswith(prefix) else ""
+        if expected and supplied and hmac.compare_digest(supplied, expected):
+            return None
+        record, status = auth.check(supplied, guests)
+        if status == "valid":
+            return None
+        if status == "expired":
+            # Tell a real guest why their link stopped working. Only the holder
+            # of a genuine token can see this, so it reveals nothing useful.
+            return jsonify({"error": {
+                "code": "access_expired",
+                "message": (
+                    f"This access link expired on {record['expires']}. "
+                    "Ask Eddie for a new one."
+                ),
+            }}), 401
+        return jsonify({
+            "error": {
+                "code": "unauthorized",
+                "message": "A valid bearer token is required.",
+            }
+        }), 401
 
     @app.errorhandler(ValueError)
     def invalid_request(error):
@@ -91,9 +178,14 @@ def create_app(test_config=None):
 
     @app.get("/")
     def dashboard():
+        # Ingest actions only exist against a local store. When this process
+        # serves the published GCS artifact the database is read-only, so the
+        # UI says which one it is instead of offering buttons that cannot work.
         return render_template(
             "dashboard.html",
-            auth_enabled=bool(app.config.get("ADMIN_TOKEN")),
+            auth_enabled=bool(app.config.get("ADMIN_TOKEN")
+                              or app.config.get("GUEST_TOKEN_ENTRIES")),
+            local_database=hosting.hosted_artifact_status()["mode"] == "local",
         )
 
     @app.get("/favicon.ico")
@@ -123,17 +215,24 @@ def create_app(test_config=None):
     @app.get("/api/v1/scorecard")
     def scorecard():
         year = _integer_arg("year", required=True, minimum=2000, maximum=2100)
-        month = _integer_arg("month", required=True, minimum=1, maximum=12)
         hotel_id = _integer_arg("hotel_id", minimum=1)
-        rows = query.scorecard(year, month, hotel_id)
+        start_month = _integer_arg("start_month", minimum=1, maximum=12)
+        end_month = _integer_arg("end_month", minimum=1, maximum=12)
+        if start_month is not None or end_month is not None:
+            # Range mode (quarter / YTD / any span): aggregated + re-scored.
+            if start_month is None or end_month is None:
+                raise ValueError("start_month and end_month are required together")
+            if end_month < start_month:
+                raise ValueError("end_month must be on or after start_month")
+            rows = query.scorecard_range(year, start_month, end_month, hotel_id)
+            meta = {"year": year, "start_month": start_month, "end_month": end_month}
+        else:
+            month = _integer_arg("month", required=True, minimum=1, maximum=12)
+            rows = query.scorecard(year, month, hotel_id)
+            meta = {"year": year, "month": month}
         return jsonify({
             "data": rows,
-            "meta": {
-                "count": len(rows),
-                "year": year,
-                "month": month,
-                "hotel_id": hotel_id,
-            },
+            "meta": {"count": len(rows), "hotel_id": hotel_id, **meta},
         })
 
     @app.get("/api/v1/scorecard/history")
@@ -171,6 +270,15 @@ def create_app(test_config=None):
                 "variance_semantics": "actual_minus_comparison",
                 "forecast_baseline": "prior_day_snapshot",
             },
+        })
+
+    @app.get("/api/v1/daily/latest")
+    def daily_latest():
+        hotel_id = _integer_arg("hotel_id", minimum=1)
+        latest = query.latest_daily_date(hotel_id)
+        return jsonify({
+            "data": {"latest_date": latest},
+            "meta": {"hotel_id": hotel_id},
         })
 
     @app.get("/api/v1/outlook")
@@ -310,6 +418,13 @@ def create_app(test_config=None):
                 "error": {"code": "str_folder_unavailable", "message": str(error)}
             }), 503
         summary["message"] = str_ingest.summary_text(summary)
+        # New market rows are useless to the published copy until they ship, so
+        # loading and publishing are one action. The coverage note rides along
+        # because publish pushes the whole database, including any daily gap a
+        # half-finished refresh left behind.
+        summary["publish"] = _publish_after_ingest(summary)
+        if summary["publish"] and summary["publish"].get("note"):
+            summary["message"] += " " + summary["publish"]["note"]
         return jsonify({
             "data": summary,
             "meta": {"only_new": True, "source": "str_star_report"},

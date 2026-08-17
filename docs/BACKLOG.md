@@ -13,6 +13,11 @@ Dependencies use the item IDs below.
 
 ## Done
 
+### GUEST-ACCESS — Revocable share links — DONE
+Hashed, expiring guest tokens verified alongside `ADMIN_TOKEN`, a `?t=` link handler,
+and `guest-new` / `guest-list` / `guest-revoke` / `guest-publish` CLI commands backed
+by the `wrightbi-guest-tokens` secret. See DEVLOG 2026-08-11.
+
 ### PS-INGEST — ProfitSword ingest pipeline — DONE
 ProfitSword adapter, SQLite store, CLI, verified against sample. See DEVLOG 2026-07-14.
 

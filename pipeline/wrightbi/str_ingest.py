@@ -20,11 +20,22 @@ from .sources import str_reports
 
 
 def report_directory(override=None):
-    """Resolve the STR drop folder: explicit path, then config, then the
-    sample folder shipped with the repo."""
+    """Resolve the STR drop folder: explicit path, then WRIGHTBI_STR_DIR, then
+    config, then the sample folder shipped with the repo.
+
+    The environment variable is read directly rather than through config.load,
+    which raises when there is no config.json. An override documented as an
+    override should work in a checkout that has no config at all.
+    """
     if override:
         return os.path.expanduser(str(override))
-    configured = (config.load().get("str", {}) or {}).get("report_dir")
+    from_env = os.environ.get("WRIGHTBI_STR_DIR")
+    if from_env:
+        return os.path.expanduser(from_env)
+    try:
+        configured = (config.load().get("str", {}) or {}).get("report_dir")
+    except FileNotFoundError:
+        configured = None
     if configured:
         return os.path.expanduser(str(configured))
     return os.path.join(os.path.dirname(config.project_root()), "sample.data", "str")

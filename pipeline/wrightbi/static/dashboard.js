@@ -1,8 +1,26 @@
+// A shared link carries its token as ?t=. Claim it before anything reads
+// state.token, save it like a typed one, and strip it from the address bar so
+// the secret does not stay in the visible URL, bookmarks, or a copied link.
+(function claimLinkToken() {
+  const params = new URLSearchParams(window.location.search);
+  const supplied = (params.get("t") || "").trim();
+  if (!supplied) return;
+  localStorage.setItem("wrightbiToken", supplied);
+  sessionStorage.removeItem("wrightbiToken");
+  params.delete("t");
+  const query = params.toString();
+  window.history.replaceState(
+    {}, "", window.location.pathname + (query ? `?${query}` : "") + window.location.hash
+  );
+})();
+
 const state = {
   periods: [], hotels: [], rows: [], history: [], view: "daily", lastDeepView: "cpor",
-  exceptionsOnly: false, token: localStorage.getItem("wrightbiToken") || sessionStorage.getItem("wrightbiToken") || "",
+  scMode: "month", scYear: null, scMonth: null, scQuarter: null,
+  token: localStorage.getItem("wrightbiToken") || sessionStorage.getItem("wrightbiToken") || "",
+  scSummaryCollapsed: localStorage.getItem("wrightbiScSummary") !== "open",
   loadVersion: 0, paceSnapshots: [], paceRows: [],
-  outlookRows: [], outlookHorizon: "rest", outlookStartMonth: null,
+  outlookRows: [], outlookHorizon: "rest", outlookMode: localStorage.getItem("wrightbiOutlookMode") || "percent", outlookStartMonth: null,
   outlookYear: null, detailRows: [], detailHotelId: null, detailMonth: null,
   detailLineItems: [], detailFromMonth: null, detailThroughMonth: null,
   detailWorkspaceLoadVersion: 0,
@@ -47,8 +65,13 @@ const longDate = (value) => new Intl.DateTimeFormat("en", {
   weekday: "long", month: "long", day: "numeric", year: "numeric",
 }).format(parseIsoDate(value));
 const outlookVarianceText = (label, budget, variancePercent, varianceDollars) => {
-  const usePercent = Number(budget) > 0 && variancePercent != null;
-  return `${label} ${usePercent ? signedPercent(variancePercent) : signedCurrency(varianceDollars)}`;
+  if (state.outlookMode === "dollars") {
+    // Actual (or forecast) dollars = budget + variance-to-budget.
+    const actual = Number(budget) + Number(varianceDollars);
+    return `${label} ${Number.isFinite(actual) ? currency(actual) : "--"}`;
+  }
+  const canPercent = Number(budget) > 0 && variancePercent != null;
+  return `${label} ${canPercent ? signedPercent(variancePercent) : signedCurrency(varianceDollars)}`;
 };
 const average = (rows, key) => {
   const values = rows.map((row) => Number(row[key])).filter(Number.isFinite);
@@ -59,8 +82,15 @@ async function api(path, options = {}) {
   const headers = state.token ? {Authorization: `Bearer ${state.token}`} : {};
   const response = await fetch(path, {...options, headers});
   if (response.status === 401) {
+    // An expired share link explains itself in the dialog. Without that, a
+    // guest just sees a password box for a password they were never given.
+    const denied = await response.json().catch(() => null);
+    const note = el("authNote");
+    if (note && denied?.error?.code === "access_expired") {
+      note.textContent = denied.error.message;
+    }
     el("authDialog").showModal();
-    throw new Error("API authorization is required.");
+    throw new Error(denied?.error?.message || "API authorization is required.");
   }
   if (!response.ok) {
     // Ingest endpoints explain themselves; surface their message, not a code.
@@ -79,23 +109,91 @@ function setBusy(message) {
   el("emptyState").textContent = message;
 }
 
+// Resolve the selected scorecard span {year, start, end}. Month mode is a single
+// month; quarter/YTD widen it. `month` is the anchor (most recent) month, used for
+// the basis banner and hotel drill-downs.
+function scRange() {
+  const year = state.scYear;
+  if (state.scMode === "quarter") {
+    const start = (state.scQuarter - 1) * 3 + 1;
+    return {year, start, end: start + 2, month: start + 2};
+  }
+  if (state.scMode === "ytd") {
+    return {year, start: 1, end: state.scMonth, month: state.scMonth};
+  }
+  return {year, start: state.scMonth, end: state.scMonth, month: state.scMonth};
+}
+
+function rangeBasis(year, start, end) {
+  const months = state.periods.filter((p) => p.year === year && p.month >= start && p.month <= end);
+  if (!months.length) return "forecast";
+  const bases = new Set(months.map((p) => p.data_basis));
+  if (bases.size === 1 && bases.has("actual")) return "actual";
+  return bases.has("actual") ? "mixed" : "forecast";
+}
+
+function scPeriodLabelText() {
+  const {year, start, end} = scRange();
+  if (state.scMode === "quarter") return `Q${state.scQuarter} ${year} · ${monthName(start)}–${monthName(end)}`;
+  if (state.scMode === "ytd") return `YTD ${year} · ${monthName(1)}–${monthName(end)}`;
+  return `${monthName(start)} ${year}`;
+}
+
 function selectedPeriod() {
-  const [year, month] = el("periodSelect").value.split("-").map(Number);
-  return state.periods.find((period) => period.year === year && period.month === month);
+  const {year, month, start, end} = scRange();
+  return state.periods.find((period) => period.year === year && period.month === month)
+    || {year, month, data_basis: rangeBasis(year, start, end)};
+}
+
+// Step the selected period forward/back, honoring the current mode and staying
+// within the months that actually have data.
+function stepScPeriod(delta) {
+  const periods = state.periods;
+  if (!periods.length) return;
+  const minY = Math.min(...periods.map((p) => p.year));
+  const maxY = Math.max(...periods.map((p) => p.year));
+  if (state.scMode === "quarter") {
+    let idx = (state.scYear - minY) * 4 + (state.scQuarter - 1) + delta;
+    idx = Math.max(0, Math.min(idx, (maxY - minY + 1) * 4 - 1));
+    state.scYear = minY + Math.floor(idx / 4);
+    state.scQuarter = (idx % 4) + 1;
+  } else {
+    let idx = (state.scYear - minY) * 12 + (state.scMonth - 1) + delta;
+    idx = Math.max(0, Math.min(idx, (maxY - minY + 1) * 12 - 1));
+    state.scYear = minY + Math.floor(idx / 12);
+    state.scMonth = (idx % 12) + 1;
+    state.scQuarter = Math.floor((state.scMonth - 1) / 3) + 1;
+  }
+  syncPeriodBar();
+  loadDashboard();
+}
+
+function syncPeriodBar() {
+  el("scPeriodLabel").textContent = scPeriodLabelText();
+  document.querySelectorAll("#scModes button").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.scmode === state.scMode)));
+  el("scQuarters").hidden = state.scMode !== "quarter";
+  document.querySelectorAll("#scQuarters button").forEach((b) =>
+    b.setAttribute("aria-pressed", String(Number(b.dataset.scq) === state.scQuarter)));
+  if (el("scYear").value !== String(state.scYear)) el("scYear").value = String(state.scYear);
 }
 
 function populateFilters() {
-  const periodSelect = el("periodSelect");
-  state.periods.forEach((period) => {
+  const years = [...new Set(state.periods.map((period) => period.year))].sort((a, b) => b - a);
+  el("scYear").replaceChildren(...years.map((year) => {
     const option = document.createElement("option");
-    option.value = `${period.year}-${period.month}`;
-    option.textContent = `${monthName(period.month)} ${period.year} | ${period.data_basis === "actual" ? "Actual" : "Forecast"}`;
-    periodSelect.append(option);
-  });
+    option.value = String(year); option.textContent = String(year);
+    return option;
+  }));
   const today = new Date();
   const current = state.periods.find((period) =>
-    period.year === today.getFullYear() && period.month === today.getMonth() + 1);
-  if (current) periodSelect.value = `${current.year}-${current.month}`;
+    period.year === today.getFullYear() && period.month === today.getMonth() + 1)
+    || state.periods[state.periods.length - 1];
+  if (current) {
+    state.scYear = current.year;
+    state.scMonth = current.month;
+    state.scQuarter = Math.floor((current.month - 1) / 3) + 1;
+  }
   const hotelSelect = el("hotelSelect");
   state.hotels.forEach((hotel) => {
     const option = document.createElement("option");
@@ -305,6 +403,16 @@ async function openDailyDrill(hotelId, dateText) {
   const multiHotel = state.dailyDrillOrder.length > 1;
   el("dailyDrillPrevHotel").disabled = !multiHotel;
   el("dailyDrillNextHotel").disabled = !multiHotel;
+  const drillSelect = el("dailyDrillHotelSelect");
+  drillSelect.replaceChildren(...state.dailyDrillOrder.map((entry) => {
+    const match = state.hotels.find((candidate) => candidate.hotel_id === entry.hotelId);
+    const option = document.createElement("option");
+    option.value = String(entry.hotelId);
+    option.textContent = match?.hotel_name || String(entry.hotelId);
+    return option;
+  }));
+  drillSelect.value = String(hotelId);
+  drillSelect.disabled = !multiHotel;
   if (!el("dailyDrillDialog").open) el("dailyDrillDialog").showModal();
   const url = new URL(window.location.href);
   url.searchParams.set("view", "daily");
@@ -416,56 +524,59 @@ function setupCporControls() {
   el("cporEndMonth").value = String(state.cporEndMonth);
 }
 
-function setCporGuard(message = "A total item must stand alone to prevent double counting.", error = false) {
-  el("cporGuard").textContent = message;
-  el("cporGuard").classList.toggle("error", error);
-}
-
 function selectedCporItems() {
   const selected = new Set(state.cporSelected);
   return state.cporItems.filter((item) => selected.has(item.item_tag));
 }
 
-function markCporSelectionChanged() {
-  state.cporRows = [];
-  renderCporResults();
-  el("cporResultsStatus").textContent = state.cporSelected.length
-    ? "Selection changed. Select Compare to refresh hotel results."
-    : "Choose at least one item.";
+// Selection applied immediately: no Compare gate, results recalculate on every change.
+function applyCporSelection() {
+  renderCporPills();
+  renderCporCatalog();
+  loadCpor();
 }
 
 function renderCporPicker() {
-  const selected = new Set(state.cporSelected);
-  const selectedItems = selectedCporItems();
-  if (selectedItems.length) {
-    el("cporSelected").replaceChildren(...selectedItems.map((item) => {
-      const chip = document.createElement("span"); chip.className = "cpor-chip";
-      chip.append(document.createTextNode(item.display_name));
-      const tag = document.createElement("small"); tag.textContent = item.item_tag; chip.append(tag);
-      const remove = document.createElement("button"); remove.type = "button";
-      remove.setAttribute("aria-label", `Remove ${item.display_name}`); remove.textContent = "×";
-      remove.addEventListener("click", () => {
-        state.cporSelected = state.cporSelected.filter((value) => value !== item.item_tag);
-        setCporGuard(); renderCporPicker(); markCporSelectionChanged();
-      });
-      chip.append(remove); return chip;
-    }));
-  } else {
-    const empty = document.createElement("span"); empty.className = "cpor-catalog-status";
-    empty.textContent = "No items selected."; el("cporSelected").replaceChildren(empty);
-  }
+  renderCporPills();
+  renderCporCatalog();
+}
 
+// Favorite pills plus any selected non-favorite lines, so the full basket is always visible.
+function renderCporPills() {
+  const selected = new Set(state.cporSelected);
+  const favorites = state.cporItems.filter((item) => item.is_favorite);
+  const favTags = new Set(favorites.map((item) => item.item_tag));
+  const extras = state.cporItems.filter((item) => selected.has(item.item_tag) && !favTags.has(item.item_tag));
+  const pills = [...favorites, ...extras];
+  el("cporPills").replaceChildren(...pills.map((item) => {
+    const on = selected.has(item.item_tag);
+    const button = document.createElement("button"); button.type = "button";
+    button.className = `cpor-pill${item.is_total ? " total" : ""}${on ? " on" : ""}`;
+    button.setAttribute("aria-pressed", String(on));
+    const name = document.createElement("span"); name.className = "cpor-pill-name"; name.textContent = item.display_name;
+    button.append(name);
+    if (item.is_total) { const tag = document.createElement("span"); tag.className = "cpor-pill-tag"; tag.textContent = "Total"; button.append(tag); }
+    button.addEventListener("click", () => toggleCporItem(item));
+    return button;
+  }));
+}
+
+// Advanced search over non-favorite account lines (favorites already live as pills).
+function renderCporCatalog() {
+  const selected = new Set(state.cporSelected);
   const term = el("cporItemSearch").value.trim().toLowerCase();
+  const favTags = new Set(state.cporItems.filter((item) => item.is_favorite).map((item) => item.item_tag));
   const available = state.cporItems.filter((item) => {
-    if (!state.cporShowAll && !item.is_favorite) return false;
+    if (favTags.has(item.item_tag)) return false;
     const haystack = `${item.display_name} ${item.description || ""} ${item.item_tag}`.toLowerCase();
     return !term || haystack.includes(term);
   });
   const visible = available.slice(0, 120);
-  const modeLabel = state.cporShowAll ? "all amount-bearing items" : "curated favorites";
-  el("cporCatalogStatus").textContent = available.length > visible.length
-    ? `Showing the first ${visible.length} of ${available.length} matching ${modeLabel}. Refine the search to reach any item.`
-    : `Showing ${visible.length} matching ${modeLabel}.`;
+  el("cporCatalogStatus").textContent = !term
+    ? `Type to search ${number(available.length)} more account lines.`
+    : available.length > visible.length
+      ? `Showing the first ${visible.length} of ${available.length} matches. Refine to narrow.`
+      : `Showing ${visible.length} match${visible.length === 1 ? "" : "es"}.`;
   el("cporCatalog").replaceChildren(...visible.map((item) => {
     const button = document.createElement("button"); button.type = "button";
     button.className = "cpor-item"; button.setAttribute("aria-pressed", String(selected.has(item.item_tag)));
@@ -481,22 +592,20 @@ function renderCporPicker() {
   }));
 }
 
+// Click a total -> it stands alone. Click a line while a total is selected -> replace the
+// total. Click more lines -> stack the basket. Click a selected item -> remove it.
 function toggleCporItem(item) {
-  if (state.cporSelected.includes(item.item_tag)) {
-    state.cporSelected = state.cporSelected.filter((tag) => tag !== item.item_tag);
-    setCporGuard(); renderCporPicker(); markCporSelectionChanged(); return;
+  const selected = state.cporSelected;
+  if (selected.includes(item.item_tag)) {
+    state.cporSelected = selected.filter((tag) => tag !== item.item_tag);
+  } else if (item.is_total) {
+    state.cporSelected = [item.item_tag];
+  } else if (selectedCporItems().some((chosen) => chosen.is_total)) {
+    state.cporSelected = [item.item_tag];
+  } else {
+    state.cporSelected = [...selected, item.item_tag];
   }
-  const selectedItems = selectedCporItems();
-  if (item.is_total && selectedItems.length) {
-    setCporGuard("Remove the selected item before choosing a total. A total must stand alone.", true);
-    return;
-  }
-  if (selectedItems.some((selected) => selected.is_total)) {
-    setCporGuard("Remove the selected total before building a multi-item basket.", true);
-    return;
-  }
-  state.cporSelected.push(item.item_tag);
-  setCporGuard(); renderCporPicker(); markCporSelectionChanged();
+  applyCporSelection();
 }
 
 async function loadCporCatalog() {
@@ -512,12 +621,10 @@ async function loadCporCatalog() {
     const selectedItems = selectedCporItems();
     if (selectedItems.some((item) => item.is_total) && selectedItems.length > 1) {
       state.cporSelected = [selectedItems.find((item) => item.is_total).item_tag];
-      setCporGuard("The bookmark combined a total with other items. Only the total was retained.", true);
     } else if (!state.cporSelected.length) {
       const defaultItem = state.cporItems.find((item) => item.item_tag === "TOTRMEX") ||
         state.cporItems.find((item) => item.is_favorite);
       if (defaultItem) state.cporSelected = [defaultItem.item_tag];
-      setCporGuard();
     }
     renderCporPicker();
     loadCpor();
@@ -529,9 +636,6 @@ async function loadCporCatalog() {
 
 function setupCpor() {
   setupCporControls();
-  document.querySelectorAll("[data-cpor-catalog]").forEach((button) => {
-    button.setAttribute("aria-pressed", String((button.dataset.cporCatalog === "all") === state.cporShowAll));
-  });
   if (state.cporCatalogYear !== state.cporYear) loadCporCatalog();
   else { renderCporPicker(); loadCpor(); }
 }
@@ -542,7 +646,6 @@ function updateCporUrl() {
   url.searchParams.set("year", String(state.cporYear));
   url.searchParams.set("start_month", String(state.cporStartMonth));
   url.searchParams.set("end_month", String(state.cporEndMonth));
-  url.searchParams.set("catalog", state.cporShowAll ? "all" : "favorites");
   url.searchParams.delete("item_tag");
   url.searchParams.delete("workspace_hotel_id");
   url.searchParams.delete("month");
@@ -630,13 +733,13 @@ function renderCporResults() {
 
 async function loadDashboard() {
   const version = ++state.loadVersion;
-  const period = selectedPeriod();
-  if (!period) return;
+  const {year, start, end} = scRange();
+  if (!year) return;
   const hotelId = el("hotelSelect").value;
   const hotelQuery = hotelId ? `&hotel_id=${encodeURIComponent(hotelId)}` : "";
   setBusy("Loading scorecard data.");
   try {
-    const scorecard = await api(`/api/v1/scorecard?year=${period.year}&month=${period.month}${hotelQuery}`);
+    const scorecard = await api(`/api/v1/scorecard?year=${year}&start_month=${start}&end_month=${end}${hotelQuery}`);
     if (version !== state.loadVersion) return;
     state.rows = scorecard.data.map((row) => ({
       ...row,
@@ -656,7 +759,7 @@ async function loadDashboard() {
   el("trendChart").textContent = "Loading the year trend.";
   el("trendSummary").textContent = "Scorecard is ready";
   try {
-    const history = await api(`/api/v1/scorecard/history?year=${period.year}${hotelQuery}`);
+    const history = await api(`/api/v1/scorecard/history?year=${year}${hotelQuery}`);
     if (version !== state.loadVersion) return;
     state.history = history.data;
     renderTrend();
@@ -723,15 +826,23 @@ async function loadPace() {
 }
 
 function renderBasis() {
-  const period = selectedPeriod();
-  const actual = period?.data_basis === "actual";
-  el("basisBanner").classList.toggle("open", !actual);
-  el("basisPill").textContent = actual ? "Certified actual" : "Open forecast";
-  const note = period?.status_note ? ` Note: ${period.status_note}.` : "";
-  el("basisText").textContent = actual
-    ? `${monthName(period.month)} ${period.year} is accounting-certified. All current measures use actual.${note}`
-    : `${monthName(period.month)} ${period.year} is open. All current measures use the primary forecast.${note}`;
-  el("revenueBasis").textContent = actual ? "Certified actual basis" : "Primary forecast basis";
+  const {year, start, end} = scRange();
+  const basis = rangeBasis(year, start, end);
+  const label = scPeriodLabelText();
+  el("basisBanner").classList.toggle("open", basis !== "actual");
+  if (basis === "actual") {
+    el("basisPill").textContent = "Certified actual";
+    el("basisText").textContent = `${label} is accounting-certified. All current measures use actual.`;
+    el("revenueBasis").textContent = "Certified actual basis";
+  } else if (basis === "mixed") {
+    el("basisPill").textContent = "Mixed basis";
+    el("basisText").textContent = `${label} mixes certified actual and open forecast months.`;
+    el("revenueBasis").textContent = "Mixed actual and forecast basis";
+  } else {
+    el("basisPill").textContent = "Open forecast";
+    el("basisText").textContent = `${label} is open. All current measures use the primary forecast.`;
+    el("revenueBasis").textContent = "Primary forecast basis";
+  }
 }
 
 function renderSummary() {
@@ -835,10 +946,8 @@ function scoreCell(metric, row) {
 function renderTable() {
   const config = columns[state.view];
   el("tableTitle").textContent = state.view === "labor" ? "Rooms labor" : state.view === "cpor" ? "CPOR" : state.view === "data" ? "Source data" : "Scorecard";
-  el("exceptionsButton").hidden = state.view !== "scorecard";
-  const exceptions = state.rows.filter((row) => Number(row.financial_score) < Number(row.financial_score_possible));
-  el("exceptionCount").textContent = `(${exceptions.length})`;
-  let rows = state.exceptionsOnly && state.view === "scorecard" ? exceptions : [...state.rows];
+  el("scSummaryToggle").hidden = state.view !== "scorecard";
+  let rows = [...state.rows];
   rows.sort(state.view === "scorecard"
     ? (a, b) => Number(a.financial_score) - Number(b.financial_score) || a.hotel_name.localeCompare(b.hotel_name)
     : (a, b) => a.hotel_name.localeCompare(b.hotel_name));
@@ -1299,8 +1408,6 @@ function setView(view, updateUrl = true) {
   state.view = view;
   const inDeep = DEEP_VIEWS.includes(view);
   if (inDeep) state.lastDeepView = view;
-  state.exceptionsOnly = false;
-  el("exceptionsButton").setAttribute("aria-pressed", "false");
   document.querySelectorAll(".view-tabs [data-view]").forEach((tab) => {
     const active = tab.dataset.view === view || (inDeep && tab.dataset.view === "deepdive");
     tab.setAttribute("aria-selected", String(active));
@@ -1322,7 +1429,7 @@ function setView(view, updateUrl = true) {
   el("pacePanel").hidden = !paceSelected;
   el("outlookPanel").hidden = !outlookSelected;
   el("strPanel").hidden = !strSelected;
-  el("periodFilter").hidden = specialView;
+  if (!specialView) syncPeriodBar();
   if (updateUrl) {
     const url = new URL(window.location.href);
     url.searchParams.set("view", view);
@@ -1356,12 +1463,39 @@ document.querySelectorAll("[data-daily-days]").forEach((button) => button.addEve
   window.history.replaceState({}, "", url);
   loadDaily();
 }));
-el("exceptionsButton").addEventListener("click", () => {
-  state.exceptionsOnly = !state.exceptionsOnly;
-  el("exceptionsButton").setAttribute("aria-pressed", String(state.exceptionsOnly));
-  renderTable();
+function applyScSummaryCollapsed() {
+  document.body.classList.toggle("sc-summary-collapsed", state.scSummaryCollapsed);
+  const btn = el("scSummaryToggle");
+  btn.setAttribute("aria-expanded", String(!state.scSummaryCollapsed));
+  btn.textContent = state.scSummaryCollapsed ? "Show summary" : "Hide summary";
+}
+el("scSummaryToggle").addEventListener("click", () => {
+  state.scSummaryCollapsed = !state.scSummaryCollapsed;
+  localStorage.setItem("wrightbiScSummary", state.scSummaryCollapsed ? "collapsed" : "open");
+  applyScSummaryCollapsed();
 });
-el("periodSelect").addEventListener("change", loadDashboard);
+applyScSummaryCollapsed();
+el("scPrev").addEventListener("click", () => stepScPeriod(-1));
+el("scNext").addEventListener("click", () => stepScPeriod(1));
+document.querySelectorAll("#scModes button").forEach((button) => button.addEventListener("click", () => {
+  state.scMode = button.dataset.scmode;
+  if (state.scMode === "quarter" && !state.scQuarter) {
+    state.scQuarter = Math.floor((state.scMonth - 1) / 3) + 1;
+  }
+  syncPeriodBar();
+  loadDashboard();
+}));
+document.querySelectorAll("#scQuarters button").forEach((button) => button.addEventListener("click", () => {
+  state.scQuarter = Number(button.dataset.scq);
+  state.scMode = "quarter";
+  syncPeriodBar();
+  loadDashboard();
+}));
+el("scYear").addEventListener("change", () => {
+  state.scYear = Number(el("scYear").value);
+  syncPeriodBar();
+  loadDashboard();
+});
 el("hotelSelect").addEventListener("change", () => {
   if (state.view === "daily") loadDaily();
   else if (state.view === "pace") loadPace();
@@ -1383,6 +1517,17 @@ el("outlookMonth").addEventListener("change", () => {
   state.outlookStartMonth = Number(el("outlookMonth").value);
   loadOutlook();
 });
+function syncOutlookUnits() {
+  document.querySelectorAll("#outlookUnits button").forEach((button) =>
+    button.setAttribute("aria-pressed", String(button.dataset.units === state.outlookMode)));
+}
+document.querySelectorAll("#outlookUnits button").forEach((button) => button.addEventListener("click", () => {
+  state.outlookMode = button.dataset.units;
+  localStorage.setItem("wrightbiOutlookMode", state.outlookMode);
+  syncOutlookUnits();
+  renderOutlook();
+}));
+syncOutlookUnits();
 document.querySelectorAll(".outlook-horizons button").forEach((button) => button.addEventListener("click", () => {
   state.outlookHorizon = button.dataset.horizon;
   document.querySelectorAll(".outlook-horizons button").forEach((candidate) => {
@@ -1390,7 +1535,6 @@ document.querySelectorAll(".outlook-horizons button").forEach((button) => button
   });
   loadOutlook();
 }));
-el("cporLoadButton").addEventListener("click", loadCpor);
 el("cporYear").addEventListener("change", () => {
   state.cporYear = Number(el("cporYear").value);
   state.cporStartMonth = defaultCporMonth(state.cporYear);
@@ -1398,14 +1542,28 @@ el("cporYear").addEventListener("change", () => {
   setupCporControls();
   loadCporCatalog();
 });
-el("cporItemSearch").addEventListener("input", renderCporPicker);
-document.querySelectorAll("[data-cpor-catalog]").forEach((button) => button.addEventListener("click", () => {
-  state.cporShowAll = button.dataset.cporCatalog === "all";
-  document.querySelectorAll("[data-cpor-catalog]").forEach((candidate) => {
-    candidate.setAttribute("aria-pressed", String(candidate === button));
-  });
-  renderCporPicker(); updateCporUrl();
-}));
+el("cporStartMonth").addEventListener("change", () => {
+  state.cporStartMonth = Number(el("cporStartMonth").value);
+  if (state.cporEndMonth < state.cporStartMonth) {
+    state.cporEndMonth = state.cporStartMonth; el("cporEndMonth").value = String(state.cporEndMonth);
+  }
+  loadCpor();
+});
+el("cporEndMonth").addEventListener("change", () => {
+  state.cporEndMonth = Number(el("cporEndMonth").value);
+  if (state.cporEndMonth < state.cporStartMonth) {
+    state.cporStartMonth = state.cporEndMonth; el("cporStartMonth").value = String(state.cporStartMonth);
+  }
+  loadCpor();
+});
+el("cporItemSearch").addEventListener("input", renderCporCatalog);
+el("cporAdvancedToggle").addEventListener("click", () => {
+  const advanced = el("cporAdvanced");
+  const opening = advanced.hidden;
+  advanced.hidden = !opening;
+  el("cporAdvancedToggle").setAttribute("aria-expanded", String(opening));
+  if (opening) { renderCporCatalog(); el("cporItemSearch").focus(); }
+});
 el("detailRangeLoad").addEventListener("click", () => {
   const fromMonth = Number(el("detailFromMonth").value);
   const throughMonth = Number(el("detailThroughMonth").value);
@@ -1459,6 +1617,10 @@ function stepDailyDrillHotel(delta) {
 }
 el("dailyDrillPrevHotel").addEventListener("click", () => stepDailyDrillHotel(-1));
 el("dailyDrillNextHotel").addEventListener("click", () => stepDailyDrillHotel(1));
+el("dailyDrillHotelSelect").addEventListener("change", (event) => {
+  const entry = state.dailyDrillOrder.find((candidate) => String(candidate.hotelId) === event.target.value);
+  if (entry) openDailyDrill(entry.hotelId, entry.date);
+});
 el("dailyDrillDialog").addEventListener("keydown", (event) => {
   if (["INPUT", "SELECT", "TEXTAREA"].includes(event.target.tagName)) return;
   if (event.key === "ArrowRight") { event.preventDefault(); stepDailyDrillHotel(1); }
@@ -1495,7 +1657,6 @@ Promise.all([api("/api/v1/periods"), api("/api/v1/hotels")]).then(([periods, hot
     if (Number.isInteger(startMonth) && startMonth >= 1 && startMonth <= 12) state.cporStartMonth = startMonth;
     if (Number.isInteger(endMonth) && endMonth >= (state.cporStartMonth || 1) && endMonth <= 12) state.cporEndMonth = endMonth;
     state.cporSelected = params.getAll("item_tag").map((tag) => tag.trim().toUpperCase()).filter(Boolean);
-    state.cporShowAll = params.get("catalog") === "all";
     const hotelId = Number(params.get("hotel_id"));
     if (Number.isInteger(hotelId) && state.hotels.some((hotel) => hotel.hotel_id === hotelId)) {
       el("hotelSelect").value = String(hotelId);
@@ -1657,11 +1818,17 @@ async function checkStrUpdates() {
   try {
     const response = await api("/api/v1/str/refresh", {method: "POST"});
     const summary = response.data;
+    // A publish that failed or shipped a partial night still means the star
+    // report loaded, so it reads as a warning rather than an outright error.
+    const publishTrouble = summary.publish
+      && (summary.publish.status !== "published"
+        || summary.publish.coverage?.complete === false);
     setStrCheckResult(
       summary.message + (summary.failed.length
         ? " " + summary.failed.map((entry) => `${entry.file}: ${entry.error}`).join("; ")
         : ""),
-      summary.failed.length ? "error" : (summary.loaded.length ? null : "idle"),
+      summary.failed.length ? "error"
+        : (publishTrouble ? "warn" : (summary.loaded.length ? null : "idle")),
     );
     if (summary.loaded.length) {
       state.strPeriods = [];
@@ -2025,7 +2192,11 @@ function renderStrMatrix() {
       const prior = index > 0 ? hotel.series[index - 1] : null;
       const changePct = value != null && prior != null && prior !== 0 ? (value / prior - 1) * 100 : null;
       const changeLine = document.createElement("small");
-      changeLine.className = "mx-change";
+      // The cell background says where the value sits against this hotel's
+      // fitted trend; the change line carries its own sign, so a green box can
+      // hold a red decline. That pairing is what makes a streak flag legible.
+      changeLine.className = `mx-change${
+        changePct == null ? "" : (changePct >= 0 ? " up" : " down")}`;
       changeLine.textContent = changePct == null ? "" : signedPercent(changePct / 100);
       cell.append(changeLine);
       td.append(cell);

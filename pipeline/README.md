@@ -194,6 +194,26 @@ Endpoints are `GET /readyz`, `GET /healthz`, `GET /api/v1/hotels`, `GET /api/v1/
 for local development. Health remains unauthenticated for deployment probes. Period
 rows include `period_status`, `data_basis`, certification time, and an optional note.
 
+## Sharing the dashboard with someone else
+
+Keep `ADMIN_TOKEN` to yourself and issue that person their own link instead:
+
+```bash
+python -m wrightbi.cli guest-new --name "Sarah at Actabl" --days 14
+python -m wrightbi.cli guest-publish     # nothing works until this runs
+python -m wrightbi.cli guest-list        # who has access and for how long
+python -m wrightbi.cli guest-revoke --name "Sarah at Actabl"
+python -m wrightbi.cli guest-publish     # revocation takes effect here
+python -m wrightbi.cli guest-revoke --expired   # tidy up dead entries
+```
+
+`guest-new` prints the whole link once, token included. Send that and nothing else.
+Only the hash is kept, locally in the ignored `data/guest_tokens.json` and in the
+`wrightbi-guest-tokens` secret, so a lost link is reissued rather than looked up.
+`guest-publish` pins a new secret version onto a new Cloud Run revision, which takes
+about a minute and is what makes a revocation immediate. The link is view-only: the
+API has no write endpoints and the hosted UI hides ingest actions.
+
 The CPOR tab supports curated favorites plus full item-catalog search, repeated
 item-tag selections, contiguous month ranges, and an optional global hotel filter.
 Total items must stand alone to prevent component double counting. The API returns a

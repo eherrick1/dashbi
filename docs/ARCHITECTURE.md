@@ -353,6 +353,29 @@ The token persists in `localStorage` (owner decision 2026-07-15: enter once per
 device rather than per tab) and is attached only to `/api/*`
 requests. The HTML shell contains no scorecard data.
 
+### Guest access
+
+`ADMIN_TOKEN` is the owner credential and is never shared. Anyone else who needs to
+look at the dashboard gets their own token, minted with `guest-new`. Only its
+SHA-256 hash, a name, and an expiry date are published to the service through the
+`WRIGHTBI_GUEST_TOKENS` environment variable, backed by the `wrightbi-guest-tokens`
+secret. The running container therefore holds nothing that could be handed to a new
+person. The local master list is the ignored `pipeline/data/guest_tokens.json`; the
+raw token appears once, in the share link, and is not stored.
+
+Two independent kill switches follow. Expiry is carried by the token itself and is
+inclusive of its last valid date. Revocation is removing the entry and running
+`guest-publish`, which adds a secret version and updates Cloud Run pinned to that
+version. Pinning is required: a new secret version alone would leave running
+instances on the old list until their next cold start. Expiry and revocation are
+per person, so neither disturbs the owner token or the other guests.
+
+A guest link carries the token as `?t=`. The shell claims it into `localStorage`
+and strips it from the URL. Guest access is read-only in the same way owner access
+is: the API has no write endpoints, and the hosted UI hides ingest actions whenever
+it is serving the published artifact. An expired token receives a 401 with code
+`access_expired` and its date so the holder can tell a dead link from a wrong one.
+
 The illustrative `/mockups` route is disabled by default. Local design sessions can
 enable it with `WRIGHTBI_MOCKUPS=1`; hosted deployments leave the flag unset.
 
@@ -368,6 +391,7 @@ Stage one is live in project `capital-processor`, region `us-central1`:
 | GCS object | `artifacts/wrightbi.db` | Validated, transactionally consistent SQLite snapshot |
 | Service account | `wrightbi-dashboard` | Runtime identity with object-viewer access only |
 | Secret | `wrightbi-admin-token` | Pinned `ADMIN_TOKEN` version for API bearer auth |
+| Secret | `wrightbi-guest-tokens` | Pinned list of hashed, expiring guest tokens |
 
 The local 4:30 AM refresh remains the only writer. After all source steps succeed, it
 uses SQLite's backup API to create a consistent temporary snapshot, validates

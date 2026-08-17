@@ -7,6 +7,7 @@ param(
     [string]$ObjectName = "artifacts/wrightbi.db",
     [string]$ServiceAccountName = "wrightbi-dashboard",
     [string]$AdminSecretName = "wrightbi-admin-token",
+    [string]$GuestSecretName = "wrightbi-guest-tokens",
     [string]$NightlyAt = "04:30"
 )
 
@@ -125,6 +126,42 @@ if ($LASTEXITCODE -ne 0 -or -not $secretVersionPath) {
 }
 $secretVersion = ($secretVersionPath -split '/')[-1]
 
+# Guest links are hashed and expiring, so an empty list is the safe starting
+# state. `guest-publish` replaces this version whenever a link is issued or
+# revoked; a deploy must never roll that list backwards, so an existing secret
+# is reused as-is rather than reset.
+if (-not (Test-Gcloud secrets describe $GuestSecretName --project $ProjectId)) {
+    $emptyGuestList = Join-Path ([IO.Path]::GetTempPath()) "wrightbi-guest-tokens.json"
+    [IO.File]::WriteAllText($emptyGuestList, "[]")
+    try {
+        Invoke-Gcloud secrets create $GuestSecretName `
+            --project $ProjectId `
+            --replication-policy automatic `
+            --data-file $emptyGuestList `
+            --quiet
+    }
+    finally {
+        Remove-Item -LiteralPath $emptyGuestList -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Invoke-Gcloud secrets add-iam-policy-binding $GuestSecretName `
+    --project $ProjectId `
+    --member "serviceAccount:$serviceAccount" `
+    --role "roles/secretmanager.secretAccessor" `
+    --quiet
+
+$guestVersionPath = & gcloud secrets versions list $GuestSecretName `
+    --project $ProjectId `
+    --filter "state=ENABLED" `
+    --sort-by "~createTime" `
+    --limit 1 `
+    --format "value(name)"
+if ($LASTEXITCODE -ne 0 -or -not $guestVersionPath) {
+    throw "No enabled guest token secret version was found."
+}
+$guestVersion = ($guestVersionPath -split '/')[-1]
+
 Push-Location $pipelineRoot
 try {
     python -m wrightbi.cli publish-database `
@@ -156,7 +193,7 @@ try {
         --min-instances 0 `
         --max-instances 1 `
         --set-env-vars "WRIGHTBI_GCS_BUCKET=$BucketName,WRIGHTBI_GCS_OBJECT=$ObjectName,WRIGHTBI_DB=/tmp/wrightbi.db,WRIGHTBI_GCS_REFRESH_SECONDS=300" `
-        --set-secrets "ADMIN_TOKEN=$AdminSecretName`:$secretVersion" `
+        --set-secrets "ADMIN_TOKEN=$AdminSecretName`:$secretVersion,WRIGHTBI_GUEST_TOKENS=$GuestSecretName`:$guestVersion" `
         --quiet
 }
 finally {

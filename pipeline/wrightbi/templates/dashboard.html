@@ -25,10 +25,10 @@
         <button role="tab" aria-selected="false" data-view="deepdive" class="view-tab-deep">Deep dive</button>
       </nav>
       <div class="topbar-actions">
-        <label id="periodFilter" hidden><span class="visually-hidden">Period</span><select id="periodSelect" aria-label="Reporting period"></select></label>
         <label><span class="visually-hidden">Property</span><select id="hotelSelect" aria-label="Property"><option value="">All properties</option></select></label>
         <button class="primary-button" id="refreshButton" type="button">Refresh</button>
-        <span class="system-status" title="Data is served from the local data store"><i aria-hidden="true"></i><span class="system-status-label"> Local data store</span></span>
+        <span class="system-status{% if not local_database %} published{% endif %}" id="systemStatus"
+              title="{% if local_database %}Data is served from the local data store, so ingest actions are available{% else %}Data is served from the published GCS artifact. It is read-only here, and refreshes when the local pipeline publishes.{% endif %}"><i aria-hidden="true"></i><span class="system-status-label"> {% if local_database %}Local data store{% else %}Published artifact{% endif %}</span></span>
         {% if auth_enabled %}<button class="quiet-button" id="authButton" type="button"><span class="wide-label">Sign in</span><span class="compact-label">Sign in</span></button>{% endif %}
       </div>
     </header>
@@ -41,6 +41,26 @@
         <button role="tab" aria-selected="false" data-subview="labor">Rooms labor</button>
         <button role="tab" aria-selected="false" data-subview="data">Scorecard inputs</button>
         <span class="deepdive-subnav-hint">Portfolio side-by-side comparison. Click a hotel to open its workspace.</span>
+      </div>
+
+      <div class="sc-periodbar monthly-content" id="scPeriodBar" hidden>
+        <div class="sc-stepper">
+          <button class="drill-hotel-arrow" id="scPrev" type="button" aria-label="Previous period">&#8249;</button>
+          <strong id="scPeriodLabel">Jul 2026</strong>
+          <button class="drill-hotel-arrow" id="scNext" type="button" aria-label="Next period">&#8250;</button>
+        </div>
+        <div class="sc-modes" id="scModes" role="group" aria-label="Period type">
+          <button type="button" data-scmode="month" aria-pressed="true">Month</button>
+          <button type="button" data-scmode="quarter" aria-pressed="false">Quarter</button>
+          <button type="button" data-scmode="ytd" aria-pressed="false">YTD</button>
+        </div>
+        <div class="sc-quarters" id="scQuarters" role="group" aria-label="Quarter" hidden>
+          <button type="button" data-scq="1" aria-pressed="false">Q1</button>
+          <button type="button" data-scq="2" aria-pressed="false">Q2</button>
+          <button type="button" data-scq="3" aria-pressed="false">Q3</button>
+          <button type="button" data-scq="4" aria-pressed="false">Q4</button>
+        </div>
+        <label class="sc-yearsel">Year <select id="scYear" aria-label="Year"></select></label>
       </div>
 
       <div class="basis-banner monthly-content" id="basisBanner" role="status" aria-live="polite" hidden>
@@ -82,29 +102,26 @@
         <div class="cpor-header">
           <div>
             <h2 id="cporTitle">CPOR Explorer
-              <button class="info-tip" type="button" aria-label="How this view works" data-tip="Select a ProfitSword item or a safe basket of account lines. CPOR is weighted across the full range."></button>
+              <button class="info-tip" type="button" aria-label="How this view works" data-tip="Click a favorite to compare it across hotels instantly. Totals stand on their own; other account lines stack into a basket. CPOR is weighted (summed cost divided by summed occupied rooms) across the selected months. Use Search all items to add lines beyond the favorites."></button>
             </h2>
           </div>
           <div class="cpor-period-controls" aria-label="CPOR period range">
             <label>Year<select id="cporYear"></select></label>
             <label>From<select id="cporStartMonth"></select></label>
             <label>Through<select id="cporEndMonth"></select></label>
-            <button class="primary-button" id="cporLoadButton" type="button">Compare</button>
           </div>
         </div>
         <section class="cpor-picker" aria-labelledby="cporPickerTitle">
           <div class="cpor-picker-heading">
-            <div><p class="eyebrow">Financial items</p><h3 id="cporPickerTitle">Choose cost lines</h3></div>
-            <div class="cpor-catalog-mode" role="group" aria-label="CPOR item catalog mode">
-              <button type="button" data-cpor-catalog="favorites" aria-pressed="true">Favorites</button>
-              <button type="button" data-cpor-catalog="all" aria-pressed="false">Show all</button>
-            </div>
+            <div><p class="eyebrow">Financial items</p><h3 id="cporPickerTitle">Cost lines</h3></div>
+            <button type="button" class="cpor-advanced-toggle" id="cporAdvancedToggle" aria-expanded="false" aria-controls="cporAdvanced">Search all items</button>
           </div>
-          <label class="cpor-search">Search items<input id="cporItemSearch" type="search" placeholder="Description or item tag"></label>
-          <div class="cpor-selected" id="cporSelected" aria-label="Selected CPOR items"></div>
-          <div class="cpor-guard" id="cporGuard" role="status" aria-live="polite">A total item must stand alone to prevent double counting.</div>
-          <div class="cpor-catalog-status" id="cporCatalogStatus">Loading the item catalog.</div>
-          <div class="cpor-catalog" id="cporCatalog"></div>
+          <div class="cpor-pills" id="cporPills" role="group" aria-label="Cost line selection"></div>
+          <div class="cpor-advanced" id="cporAdvanced" hidden>
+            <label class="cpor-search">Search account lines<input id="cporItemSearch" type="search" placeholder="Description or item tag"></label>
+            <div class="cpor-catalog-status" id="cporCatalogStatus">Type to search.</div>
+            <div class="cpor-catalog" id="cporCatalog"></div>
+          </div>
         </section>
         <div class="cpor-results-status" id="cporResultsStatus" role="status" aria-live="polite">Choose at least one item.</div>
         <section class="table-panel cpor-results" aria-labelledby="cporResultsTitle">
@@ -151,9 +168,9 @@
       <section class="table-panel monthly-content" aria-labelledby="tableTitle" hidden>
         <div class="panel-heading table-heading">
           <div><p class="eyebrow" id="tableEyebrow">Property detail</p><h2 id="tableTitle">Scorecard</h2></div>
-          <button class="quiet-button" id="exceptionsButton" type="button" aria-pressed="false">Exceptions only <span id="exceptionCount"></span></button>
+          <button class="quiet-button sc-summary-toggle" id="scSummaryToggle" type="button" aria-expanded="false">Show summary</button>
         </div>
-        <div class="table-scroll">
+        <div class="table-scroll scorecard-scroll">
           <table>
             <thead><tr id="tableHead"></tr></thead>
             <tbody id="tableBody"></tbody>
@@ -200,7 +217,9 @@
               <option value="asc">Ascending</option>
             </select></label>
             <button type="button" class="str-check-button" id="strCheckButton"
-                    title="Look in the STR drop folder for star reports that are not loaded yet">Check for updates</button>
+                    {% if not local_database %}disabled
+                    title="The star reports live in a Dropbox folder on the local machine, so this only works on the local app. This copy updates when the local pipeline publishes."
+                    {% else %}title="Look in the STR drop folder for star reports that are not loaded yet"{% endif %}>Check for updates</button>
           </div>
         </div>
         <div class="str-status" id="strStatus" role="status" aria-live="polite">Loading STR market data.</div>
@@ -231,7 +250,7 @@
         <section class="str-trends-grid-wrap" id="strTrendsWrap" hidden aria-labelledby="strTrendsTitle">
           <section class="table-panel str-matrix-panel">
             <div class="panel-heading table-heading">
-              <div><p class="eyebrow">Diagnosis view</p><h2 id="strTrendsTitle">Trend matrix</h2></div>
+              <div><p class="eyebrow">Diagnosis view</p><h2 id="strTrendsTitle">Trend matrix<button class="info-tip" type="button" aria-label="How the trend matrix is shaded" data-tip="Two separate readings per cell. The box shading compares that period's index to the hotel's own fitted trend line: green is above it, red below, plain is within tolerance. The percentage underneath is change from the prior period, coloured by its own direction, so a decline stays red inside a green box. The streak flag by the hotel name counts consecutive moves in one direction."></button></h2></div>
               <div class="str-matrix-controls">
                 <label>Metric<select id="strMatrixMetric" aria-label="Matrix metric">
                   <option value="revpar_index">RGI</option>
@@ -305,6 +324,10 @@
               <button type="button" data-horizon="rest" aria-pressed="true">Rest of year</button>
               <button type="button" data-horizon="year" aria-pressed="false">Full year</button>
             </div>
+            <div class="outlook-units" id="outlookUnits" role="group" aria-label="Value units">
+              <button type="button" data-units="percent" aria-pressed="true">%</button>
+              <button type="button" data-units="dollars" aria-pressed="false">$</button>
+            </div>
           </div>
         </div>
         <div class="outlook-policy" id="outlookPolicy">Forecasts for the current month and next two months are expected every Thursday.</div>
@@ -324,7 +347,7 @@
     <form method="dialog" id="authForm">
       <p class="eyebrow">Protected dashboard</p>
       <h2>Enter the dashboard password</h2>
-      <p>You only need to do this once per device. This browser will remember it.</p>
+      <p id="authNote">You only need to do this once per device. This browser will remember it.</p>
       <label>Password<input id="tokenInput" type="password" autocomplete="current-password"></label>
       <div class="dialog-actions">
         <button class="quiet-button" value="cancel" type="button" id="cancelAuth">Cancel</button>
@@ -391,7 +414,8 @@
         <div><p class="eyebrow">Daily room detail</p>
           <div class="drill-hotel-line">
             <button class="drill-hotel-arrow" id="dailyDrillPrevHotel" type="button" aria-label="Previous property">&#8249;</button>
-            <h2 id="dailyDrillHotel">Property</h2>
+            <h2 id="dailyDrillHotel" class="visually-hidden">Property</h2>
+            <select class="drill-hotel-select" id="dailyDrillHotelSelect" aria-label="Choose property"></select>
             <button class="drill-hotel-arrow" id="dailyDrillNextHotel" type="button" aria-label="Next property">&#8250;</button>
           </div>
           <p id="dailyDrillPeriod">Month</p></div>

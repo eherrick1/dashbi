@@ -66,6 +66,251 @@ def scorecard_history(year, hotel_id=None):
         con.close()
 
 
+def _agg_sum(rows, key):
+    """Sum non-null monthly values; None when the whole range is empty."""
+    values = [row[key] for row in rows if row[key] is not None]
+    return sum(values) if values else None
+
+
+def _agg_avg(rows, key):
+    """Period-average of a non-additive metric (index / guest score) over months
+    that reported it. None when nothing in the range reported."""
+    values = [row[key] for row in rows if row[key] is not None]
+    return sum(values) / len(values) if values else None
+
+
+def _div0(numerator, denominator):
+    """Match the SQL COALESCE(num / NULLIF(den, 0), 0) contract."""
+    if numerator is None or denominator in (None, 0):
+        return 0.0
+    return numerator / denominator
+
+
+def _ge(value, threshold):
+    """Score flag: 1 when the value clears the threshold, else 0 (null -> 0)."""
+    return 1 if (value is not None and value >= threshold) else 0
+
+
+def scorecard_range(year, start_month, end_month, hotel_id=None):
+    """Aggregate the per-month scorecard across a month range and re-score it.
+
+    Dollar and room components are summed across the months; ratios, margins, and
+    CPORs are recomputed from those sums (weighted, not averaged); the non-additive
+    market/guest metrics (RevPAR index, ITR, Stay) are period-averaged. The 0-11
+    score is then re-derived with the exact same thresholds as vw_scorecard, so a
+    single-month range is identical to the single-month scorecard endpoint.
+    """
+    if end_month < start_month:
+        raise ValueError("end_month must be on or after start_month")
+    if start_month == end_month:
+        return scorecard(year, start_month, hotel_id)
+
+    sql = "SELECT * FROM vw_scorecard WHERE year = ? AND month BETWEEN ? AND ?"
+    params = [year, start_month, end_month]
+    if hotel_id is not None:
+        sql += " AND hotel_id = ?"
+        params.append(hotel_id)
+
+    con = storage.connect(read_only=True)
+    con.row_factory = sqlite3.Row
+    try:
+        month_rows = [dict(row) for row in con.execute(sql, params).fetchall()]
+    finally:
+        con.close()
+
+    by_hotel = {}
+    for row in month_rows:
+        by_hotel.setdefault(row["hotel_id"], []).append(row)
+
+    aggregated = [
+        _aggregate_hotel_range(rows, year, start_month, end_month)
+        for rows in by_hotel.values()
+    ]
+    aggregated.sort(key=lambda row: (row["hotel_name"] or "", row["hotel_id"]))
+    return aggregated
+
+
+def _aggregate_hotel_range(rows, year, start_month, end_month):
+    """Roll one hotel's months into a single re-scored scorecard row."""
+    first = rows[0]
+
+    # A prior-year comparison is only meaningful when every month in the range
+    # has one. Summing the months that do against a full-range current would
+    # compare, say, three months of this year with one of last, inflating both
+    # the index and the point it scores. Partial coverage drops last year
+    # entirely instead, which reads as "no comparison" rather than a good one.
+    full_last_year = all(row["has_last_year"] for row in rows)
+
+    def _agg_last_year(key):
+        return _agg_sum(rows, key) if full_last_year else None
+
+    # --- summed dollar / room components (basis-resolved current per month) ---
+    cr = _agg_sum(rows, "current_revenue")
+    br = _agg_sum(rows, "budget_revenue")
+    lyr = _agg_last_year("last_year_revenue")
+    cg = _agg_sum(rows, "current_gop")
+    bg = _agg_sum(rows, "budget_gop")
+    lyg = _agg_last_year("last_year_gop")
+    cre = _agg_sum(rows, "current_rooms_expense")
+    bre = _agg_sum(rows, "budget_rooms_expense")
+    lyre = _agg_last_year("last_year_rooms_expense")
+    crl = _agg_sum(rows, "current_rooms_labor")
+    brl = _agg_sum(rows, "budget_rooms_labor")
+    lyrl = _agg_last_year("last_year_rooms_labor")
+    cor = _agg_sum(rows, "current_occupied_rooms")
+    bor = _agg_sum(rows, "budget_occupied_rooms")
+    lyor = _agg_last_year("last_year_occupied_rooms")
+
+    # --- margins & CPORs recomputed from the sums (weighted) ---
+    current_gop_margin = _div0(cg, cr)
+    budget_gop_margin = _div0(bg, br)
+    last_year_gop_margin = _div0(lyg, lyr)
+    current_rooms_cpor = _div0(cre, cor)
+    budget_rooms_cpor = _div0(bre, bor)
+    last_year_rooms_cpor = _div0(lyre, lyor)
+    current_rooms_labor_cpor = _div0(crl, cor)
+    budget_rooms_labor_cpor = _div0(brl, bor)
+    last_year_rooms_labor_cpor = _div0(lyrl, lyor)
+
+    # --- indices & variances ---
+    revenue_vs_budget_index = _div0(cr, br)
+    revenue_vs_last_year_index = _div0(cr, lyr)
+    gop_margin_vs_budget_index = _div0(current_gop_margin, budget_gop_margin)
+    gop_margin_vs_last_year_index = _div0(current_gop_margin, last_year_gop_margin)
+    revenue_variance = (cr or 0) - (br or 0)
+    gop_variance = (cg or 0) - (bg or 0)
+
+    # gop efficiency / flow-through: same CASE logic as vw_scorecard_metrics.
+    # Only gop_efficiency carries the 100 dollar deadband. flow_through is a
+    # plain COALESCE(delta / NULLIF(delta, 0), 0) in the view, so zeroing it
+    # under the deadband would disagree for a small but non-zero variance.
+    rev_delta = (cr or 0) - (br or 0)
+    gop_delta = (cg or 0) - (bg or 0)
+    flow_through = _div0(gop_delta, rev_delta)
+    if abs(rev_delta) < 100:
+        gop_efficiency = None
+    elif rev_delta > 0:
+        gop_efficiency = gop_delta / rev_delta
+    else:
+        gop_efficiency = 1 - (gop_delta / rev_delta)
+
+    # rooms labor CPOR indices (NULL when budget CPOR is zero, matching the view)
+    rooms_labor_cpor_vs_budget_index = (
+        None if budget_rooms_labor_cpor == 0
+        else (None if current_rooms_labor_cpor == 0
+              else budget_rooms_labor_cpor / current_rooms_labor_cpor)
+    )
+    rooms_labor_cpor_vs_last_year_index = (
+        None if last_year_rooms_labor_cpor == 0
+        else (None if current_rooms_labor_cpor == 0
+              else last_year_rooms_labor_cpor / current_rooms_labor_cpor)
+    )
+
+    # --- non-additive metrics: period-average over reporting months ---
+    revpar_index = _agg_avg(rows, "revpar_index")
+    revpar_index_change = _agg_avg(rows, "revpar_index_change")
+    intent = _agg_avg(rows, "intent_to_recommend_score")
+    intent_benchmark = _agg_avg(rows, "intent_to_recommend_benchmark")
+    stay = _agg_avg(rows, "stay_score")
+    stay_benchmark = _agg_avg(rows, "stay_score_benchmark")
+
+    # --- score flags (identical thresholds to vw_scorecard) ---
+    score_revenue_vs_budget = _ge(revenue_vs_budget_index, 1)
+    score_revenue_vs_last_year = _ge(revenue_vs_last_year_index, 1)
+    score_gop_vs_budget = _ge(gop_margin_vs_budget_index, 1)
+    score_gop_vs_last_year = _ge(gop_margin_vs_last_year_index, 1)
+    score_labor_vs_budget = _ge(rooms_labor_cpor_vs_budget_index, 0.001)
+    score_labor_vs_last_year = _ge(rooms_labor_cpor_vs_last_year_index, 0.001)
+    score_gop_efficiency = _ge(gop_efficiency, 0.5)
+    score_revpar_index = _ge(revpar_index, 100)
+    score_revpar_change = _ge(revpar_index_change, 0.001)
+    score_intent_to_recommend = _ge(intent, 70)
+    score_stay = _ge(stay, 80)
+
+    financial_score = (
+        score_revenue_vs_budget + score_revenue_vs_last_year
+        + score_gop_vs_budget + score_gop_vs_last_year
+        + score_labor_vs_budget + score_labor_vs_last_year + score_gop_efficiency
+    )
+    overall_score = (
+        financial_score + score_revpar_index + score_revpar_change
+        + score_intent_to_recommend + score_stay
+    )
+
+    bases = {row["data_basis"] for row in rows}
+    data_basis = "actual" if bases == {"actual"} else (
+        "mixed" if "actual" in bases else "forecast")
+
+    return {
+        "hotel_id": first["hotel_id"],
+        "hotel_name": first["hotel_name"],
+        "site_tag": first["site_tag"],
+        "year": year,
+        "month": end_month,
+        "start_month": start_month,
+        "end_month": end_month,
+        "data_basis": data_basis,
+        "period_status": None,
+        "certified_at": None,
+        "status_note": None,
+        "has_last_year": 1 if full_last_year else 0,
+        "current_revenue": cr, "budget_revenue": br, "last_year_revenue": lyr,
+        "current_gop": cg, "budget_gop": bg, "last_year_gop": lyg,
+        "current_rooms_expense": cre, "budget_rooms_expense": bre,
+        "last_year_rooms_expense": lyre,
+        "current_rooms_labor": crl, "budget_rooms_labor": brl,
+        "last_year_rooms_labor": lyrl,
+        "current_occupied_rooms": cor, "budget_occupied_rooms": bor,
+        "last_year_occupied_rooms": lyor,
+        "current_gop_margin": current_gop_margin,
+        "budget_gop_margin": budget_gop_margin,
+        "last_year_gop_margin": last_year_gop_margin,
+        "current_rooms_cpor": current_rooms_cpor,
+        "budget_rooms_cpor": budget_rooms_cpor,
+        "last_year_rooms_cpor": last_year_rooms_cpor,
+        "current_rooms_labor_cpor": current_rooms_labor_cpor,
+        "budget_rooms_labor_cpor": budget_rooms_labor_cpor,
+        "last_year_rooms_labor_cpor": last_year_rooms_labor_cpor,
+        "revenue_variance": revenue_variance,
+        "gop_variance": gop_variance,
+        "revenue_vs_budget_index": revenue_vs_budget_index,
+        "revenue_vs_last_year_index": revenue_vs_last_year_index,
+        "gop_margin_vs_budget_index": gop_margin_vs_budget_index,
+        "gop_margin_vs_last_year_index": gop_margin_vs_last_year_index,
+        "flow_through": flow_through,
+        "gop_efficiency": gop_efficiency,
+        "rooms_cpor_vs_budget_index": _div0(budget_rooms_cpor, current_rooms_cpor),
+        "rooms_cpor_vs_last_year_index": _div0(last_year_rooms_cpor, current_rooms_cpor),
+        "rooms_cpor_vs_budget_amount": budget_rooms_cpor - current_rooms_cpor,
+        "rooms_cpor_vs_last_year_amount": last_year_rooms_cpor - current_rooms_cpor,
+        "rooms_labor_cpor_vs_budget_index": rooms_labor_cpor_vs_budget_index,
+        "rooms_labor_cpor_vs_last_year_index": rooms_labor_cpor_vs_last_year_index,
+        "rooms_labor_cpor_vs_budget_amount": budget_rooms_labor_cpor - current_rooms_labor_cpor,
+        "rooms_labor_cpor_vs_last_year_amount": last_year_rooms_labor_cpor - current_rooms_labor_cpor,
+        "revpar_index": revpar_index,
+        "revpar_index_change": revpar_index_change,
+        "intent_to_recommend_score": intent,
+        "intent_to_recommend_benchmark": intent_benchmark,
+        "stay_score": stay,
+        "stay_score_benchmark": stay_benchmark,
+        "score_revenue_vs_budget": score_revenue_vs_budget,
+        "score_revenue_vs_last_year": score_revenue_vs_last_year,
+        "score_gop_vs_budget": score_gop_vs_budget,
+        "score_gop_vs_last_year": score_gop_vs_last_year,
+        "score_labor_vs_budget": score_labor_vs_budget,
+        "score_labor_vs_last_year": score_labor_vs_last_year,
+        "score_gop_efficiency": score_gop_efficiency,
+        "score_revpar_index": score_revpar_index,
+        "score_revpar_change": score_revpar_change,
+        "score_intent_to_recommend": score_intent_to_recommend,
+        "score_stay": score_stay,
+        "financial_score": financial_score,
+        "overall_score": overall_score,
+        "financial_score_possible": 7,
+        "overall_score_possible": 11,
+    }
+
+
 def _ratio(numerator, denominator):
     if numerator is None or denominator in (None, 0):
         return None
@@ -146,6 +391,107 @@ def daily_pulse(start, end, hotel_id=None):
                 )
             rows.append(row)
         return rows
+    finally:
+        con.close()
+
+
+def _latest_complete_night():
+    """Newest night where more than half of active hotels posted an actual.
+
+    Returns None when no night clears the bar, so the caller can fall back to
+    the plain newest night rather than showing nothing at all.
+    """
+    con = storage.connect(read_only=True)
+    try:
+        row = con.execute("""
+            SELECT d.date
+            FROM fact_room_daily AS d
+            JOIN dim_hotel AS h ON h.hotel_id = d.hotel_id
+            WHERE h.is_active = 1 AND d.scenario = 'actual'
+              AND d.occupied_rooms IS NOT NULL
+            GROUP BY d.date
+            HAVING COUNT(DISTINCT d.hotel_id) * 2 >
+                   (SELECT COUNT(*) FROM dim_hotel WHERE is_active = 1)
+            ORDER BY d.date DESC
+            LIMIT 1
+        """).fetchone()
+        return row[0] if row and row[0] else None
+    finally:
+        con.close()
+
+
+def latest_daily_date(hotel_id=None):
+    """Return the most recent operating night present in fact_room_daily for
+    active hotels, or None when no daily rows are loaded. The daily view uses
+    this so it always opens on the freshest available night instead of a
+    hard-coded 'yesterday' that the feed may not have reached yet.
+
+    Actuals only. Forecast rows run forward past today so the drill-down
+    calendar can show rooms still to be sold, and budget is loaded for the whole
+    year; an unfiltered MAX would anchor the view on a future night where every
+    hotel reads as incomplete.
+
+    Portfolio-wide, this holds at the newest night a majority of active hotels
+    have posted. A refresh works through hotels one at a time, so during the
+    morning run the first hotel to land would otherwise drag the whole view onto
+    a night nobody else has. Filtering to a single hotel takes that hotel's own
+    newest night, since there is no quorum to wait for.
+    """
+    if hotel_id is None:
+        complete = _latest_complete_night()
+        if complete:
+            return complete
+    sql = """
+        SELECT MAX(d.date)
+        FROM fact_room_daily AS d
+        JOIN dim_hotel AS h ON h.hotel_id = d.hotel_id
+        WHERE h.is_active = 1 AND d.scenario = 'actual'
+          AND d.occupied_rooms IS NOT NULL
+    """
+    params = []
+    if hotel_id is not None:
+        sql += " AND h.hotel_id = ?"
+        params.append(hotel_id)
+    con = storage.connect(read_only=True)
+    try:
+        row = con.execute(sql, params).fetchone()
+        return row[0] if row and row[0] else None
+    finally:
+        con.close()
+
+
+def latest_night_coverage():
+    """How many active hotels have posted an actual for the newest loaded night.
+
+    A refresh that dies partway leaves one hotel ahead of the rest, which is
+    enough to drag the daily view onto a night nobody else has. Callers use this
+    to say so out loud rather than presenting partial data as complete.
+    """
+    con = storage.connect(read_only=True)
+    try:
+        active = con.execute(
+            "SELECT COUNT(*) FROM dim_hotel WHERE is_active = 1"
+        ).fetchone()[0]
+        latest = con.execute("""
+            SELECT MAX(d.date)
+            FROM fact_room_daily AS d
+            JOIN dim_hotel AS h ON h.hotel_id = d.hotel_id
+            WHERE h.is_active = 1 AND d.scenario = 'actual'
+        """).fetchone()[0]
+        if not latest:
+            return {"date": None, "posted": 0, "active": active, "complete": False}
+        posted = con.execute("""
+            SELECT COUNT(DISTINCT d.hotel_id)
+            FROM fact_room_daily AS d
+            JOIN dim_hotel AS h ON h.hotel_id = d.hotel_id
+            WHERE h.is_active = 1 AND d.scenario = 'actual' AND d.date = ?
+        """, (latest,)).fetchone()[0]
+        return {
+            "date": latest, "posted": posted, "active": active,
+            # A clear majority means the feed landed; a stray hotel or two
+            # running ahead does not.
+            "complete": active > 0 and posted * 2 > active,
+        }
     finally:
         con.close()
 
@@ -541,8 +887,13 @@ def outlook(year, start_month, end_month, hotel_id=None, as_of=None):
                 else None
             )
             month_offset = (row["year"] - as_of_date.year) * 12 + row["month"] - as_of_date.month
+            # The current month is excluded on purpose. ProfitSword overwrites the
+            # forecast scenario with actuals as nights close, so the content hash for
+            # the in-progress month changes on every nightly pull whether or not a
+            # human touched the forecast. Only forward months, which carry no actuals,
+            # give a trustworthy "someone re-forecast this" signal.
             row["forecast_refresh_required"] = (
-                row["data_basis"] == "forecast" and 0 <= month_offset <= 2
+                row["data_basis"] == "forecast" and 1 <= month_offset <= 2
             )
             changed_at = row["forecast_last_changed_at"]
             age_days = None
@@ -558,6 +909,10 @@ def outlook(year, start_month, end_month, hotel_id=None, as_of=None):
                 row["forecast_freshness_status"] = "unknown"
             elif age_days >= 14:
                 row["forecast_freshness_status"] = "confirmation_needed"
+            elif age_days >= 7:
+                # Forecasts are expected weekly (Thursday), so a week without a
+                # detected change means nobody has updated it this cycle.
+                row["forecast_freshness_status"] = "overdue"
             else:
                 row["forecast_freshness_status"] = "current"
             for scenario in ("actual", "forecast"):

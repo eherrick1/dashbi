@@ -139,6 +139,26 @@ def cmd_ingest_pace_sample(a):
     print("Counts:", storage.counts())
 
 
+def _pull_daily_retry(ps, *args, attempts=3, **kwargs):
+    """Retry transient DailyExtended failures with backoff.
+
+    Backfills make hundreds of sequential calls; occasional timeouts and 5xx
+    responses are normal and must not kill the whole run.
+    """
+    import time
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            return ps.pull_daily(*args, **kwargs)
+        except Exception as error:  # RuntimeError from HTTP status, or requests timeout
+            last_error = error
+            if attempt < attempts - 1:
+                delay = 3 * (attempt + 1) ** 2
+                print(f"    retryable failure ({error}); retrying in {delay}s")
+                time.sleep(delay)
+    raise last_error
+
+
 def _split_windows(start_date, end_date, length=31):
     """Slice a date range into ProfitSword-sized pull windows (31 day cap)."""
     windows = []
@@ -184,9 +204,6 @@ def cmd_ingest_profitsword_daily(a):
     start, end = map(_iso_date, (a.start, a.end))
     if start > end:
         raise SystemExit("--start must not be after --end")
-    if (datetime.date.fromisoformat(end) -
-            datetime.date.fromisoformat(start)).days > 30:
-        raise SystemExit("Daily ingest windows cannot exceed 31 days")
     ps = ProfitSword(); storage.init_db()
     scenarios = ps.scenarios()
     if a.scenarios:
@@ -201,58 +218,101 @@ def cmd_ingest_profitsword_daily(a):
         raise SystemExit("No active ProfitSword sites are loaded.")
     start_date = datetime.date.fromisoformat(start)
     end_date = datetime.date.fromisoformat(end)
-    stay_dates = [
-        start_date + datetime.timedelta(days=offset)
-        for offset in range((end_date - start_date).days + 1)
-    ]
+
+    # ProfitSword caps a DailyExtended pull at 31 days. Split any longer range
+    # into 31-day windows so a single command can backfill history. Each window
+    # is window-replaced independently, so re-running a range stays idempotent.
+    windows = _split_windows(start_date, end_date)
 
     total_raw = total_rows = 0
-    for site_tag, _ in sites:
-        for scenario, dataset_id in scenarios:
-            records = []
-            if scenario == "forecast":
-                # Tonight and beyond have no prior-day snapshot yet, so they are
-                # left to the forward pass below, which pulls the live forecast
-                # for the whole future window at once.
-                eligible = [d for d in stay_dates if d < datetime.date.today()]
-                if not eligible:
-                    continue
-                for stay_date in eligible:
-                    stay = stay_date.isoformat()
-                    as_of = (stay_date - datetime.timedelta(days=1)).isoformat()
-                    batch = ps.pull_daily(
-                        stay, stay, dataset_id, site_tag, as_of_date=as_of
+    failures = []
+    for window_start, window_end in windows:
+        w_start = window_start.isoformat()
+        w_end = window_end.isoformat()
+        if len(windows) > 1:
+            print(f"[window {w_start} .. {w_end}]")
+        stay_dates = [
+            window_start + datetime.timedelta(days=offset)
+            for offset in range((window_end - window_start).days + 1)
+        ]
+        for site_tag, _ in sites:
+            for scenario, dataset_id in scenarios:
+                records = []
+                # A failed pull skips this site+scenario window instead of
+                # aborting the run. The window-replace below is skipped too, so
+                # rows already in the store for this window are kept, and the
+                # failure list at the end says exactly what to re-run.
+                try:
+                    if scenario == "forecast":
+                        # Prior-day forecast snapshots only matter near the stay
+                        # date: once a night actualizes the forecast is
+                        # superseded, and forecasts are never "locked" anyway.
+                        # Skipping old dates also avoids the one-call-per-night
+                        # storm that made long backfills fragile.
+                        forecast_days = getattr(a, "forecast_days", None) or 7
+                        cutoff = datetime.date.today() - datetime.timedelta(
+                            days=forecast_days
+                        )
+                        # Tonight and beyond have no prior-day snapshot yet, so
+                        # they are left to the forward pass below, which pulls
+                        # the live forecast for the whole future window at once.
+                        eligible = [d for d in stay_dates
+                                    if cutoff <= d < datetime.date.today()]
+                        skipped = len(stay_dates) - len(eligible)
+                        if skipped:
+                            print(
+                                f"  {site_tag} forecast : skipping {skipped} stay "
+                                f"dates older than {forecast_days} days"
+                            )
+                        if not eligible:
+                            continue
+                        forecast_replace_start = max(window_start, cutoff)
+                        for stay_date in eligible:
+                            stay = stay_date.isoformat()
+                            as_of = (stay_date - datetime.timedelta(days=1)).isoformat()
+                            batch = _pull_daily_retry(
+                                ps, stay, stay, dataset_id, site_tag, as_of_date=as_of
+                            )
+                            records.extend(batch)
+                            storage.log_pull("profitsword_daily", "DailyExtended", {
+                                "site_tag": site_tag, "start": stay, "end": stay,
+                                "dataset_id": dataset_id, "scenario": scenario,
+                                "as_of_date": as_of,
+                            }, len(batch))
+                    else:
+                        records = _pull_daily_retry(
+                            ps, w_start, w_end, dataset_id, site_tag
+                        )
+                        storage.log_pull("profitsword_daily", "DailyExtended", {
+                            "site_tag": site_tag, "start": w_start, "end": w_end,
+                            "dataset_id": dataset_id, "scenario": scenario,
+                        }, len(records))
+                except Exception as error:
+                    failures.append((site_tag, scenario, w_start, w_end, str(error)))
+                    print(
+                        f"  {site_tag} {scenario:9} FAILED after retries; "
+                        "window skipped, existing rows kept"
                     )
-                    records.extend(batch)
-                    storage.log_pull("profitsword_daily", "DailyExtended", {
-                        "site_tag": site_tag, "start": stay, "end": stay,
-                        "dataset_id": dataset_id, "scenario": scenario,
-                        "as_of_date": as_of,
-                    }, len(batch))
-            else:
-                records = ps.pull_daily(start, end, dataset_id, site_tag)
-                storage.log_pull("profitsword_daily", "DailyExtended", {
-                    "site_tag": site_tag, "start": start, "end": end,
-                    "dataset_id": dataset_id, "scenario": scenario,
-                }, len(records))
-            rows = ps.normalize_daily(records, scenario)
-            # Forecast replaces only the range actually pulled, so the forward
-            # window written by the pass below is not clobbered.
-            if scenario == "forecast":
-                replace_start = start
-                replace_end = min(
-                    end_date,
-                    datetime.date.today() - datetime.timedelta(days=1),
-                ).isoformat()
-            else:
-                replace_start, replace_end = start, end
-            count = storage.replace_room_daily(
-                site_tag, replace_start, replace_end, scenario, rows
-            )
-            print(
-                f"  {site_tag} {scenario:9} raw={len(records)} daily={count}"
-            )
-            total_raw += len(records); total_rows += count
+                    continue
+                rows = ps.normalize_daily(records, scenario)
+                # Forecast replaces only the range actually pulled, so older
+                # snapshot rows already in the store are left untouched, and the
+                # forward window written by the pass below is not clobbered.
+                if scenario == "forecast":
+                    replace_start = forecast_replace_start.isoformat()
+                    replace_end = min(
+                        window_end,
+                        datetime.date.today() - datetime.timedelta(days=1),
+                    ).isoformat()
+                else:
+                    replace_start, replace_end = w_start, w_end
+                count = storage.replace_room_daily(
+                    site_tag, replace_start, replace_end, scenario, rows
+                )
+                print(
+                    f"  {site_tag} {scenario:9} raw={len(records)} daily={count}"
+                )
+                total_raw += len(records); total_rows += count
 
     # ---- forward forecast ----
     # Tonight onward has no prior-day snapshot to take, so the live forecast is
@@ -268,15 +328,24 @@ def cmd_ingest_profitsword_daily(a):
         print(f"[forward forecast {today.isoformat()} .. {forward_end.isoformat()}]")
         for site_tag, _ in sites:
             for f_start, f_end in _split_windows(today, forward_end):
-                records = ps.pull_daily(
-                    f_start.isoformat(), f_end.isoformat(),
-                    forecast_dataset, site_tag
-                )
-                storage.log_pull("profitsword_daily", "DailyExtended", {
-                    "site_tag": site_tag, "start": f_start.isoformat(),
-                    "end": f_end.isoformat(), "dataset_id": forecast_dataset,
-                    "scenario": "forecast", "horizon": "forward",
-                }, len(records))
+                try:
+                    records = _pull_daily_retry(
+                        ps, f_start.isoformat(), f_end.isoformat(),
+                        forecast_dataset, site_tag
+                    )
+                    storage.log_pull("profitsword_daily", "DailyExtended", {
+                        "site_tag": site_tag, "start": f_start.isoformat(),
+                        "end": f_end.isoformat(), "dataset_id": forecast_dataset,
+                        "scenario": "forecast", "horizon": "forward",
+                    }, len(records))
+                except Exception as error:
+                    failures.append((site_tag, "forecast", f_start.isoformat(),
+                                     f_end.isoformat(), str(error)))
+                    print(
+                        f"  {site_tag} forecast+ FAILED after retries; "
+                        "forward window skipped, existing rows kept"
+                    )
+                    continue
                 rows = ps.normalize_daily(records, "forecast")
                 count = storage.replace_room_daily(
                     site_tag, f_start.isoformat(), f_end.isoformat(),
@@ -290,6 +359,14 @@ def cmd_ingest_profitsword_daily(a):
     print(
         f"Done. {total_raw} item-tag rows became {total_rows} hotel-day scenarios."
     )
+    if failures:
+        print(f"\n{len(failures)} pull(s) failed after retries. Re-run these:")
+        for site_tag, scenario, w_start, w_end, error in failures:
+            print(
+                f"  python -m wrightbi.cli ingest-profitsword-daily "
+                f"--start {w_start} --end {w_end} --site-tag {site_tag} "
+                f"--scenarios {scenario}   # {error}"
+            )
     print("Counts:", storage.counts())
     return total_rows
 
@@ -488,8 +565,13 @@ def _scheduled_refresh_steps(a):
             year=financial_year,
         )),
         ("daily", cmd_ingest_profitsword_daily, argparse.Namespace(
-            start=prior_night.isoformat(), end=prior_night.isoformat(),
-            site_tag=None, scenarios=None,
+            # Trailing window, not just last night: hotels post to ProfitSword
+            # late sometimes, so re-pulling recent nights heals gaps
+            # automatically once the source catches up (window-replace is
+            # idempotent).
+            start=(as_of - datetime.timedelta(days=a.daily_days)).isoformat(),
+            end=prior_night.isoformat(),
+            site_tag=None, scenarios=None, forecast_days=a.daily_days,
             # Forward forecast for the drill-down calendar's grey tiles.
             forecast_forward_months=a.forecast_forward_months,
             forecast_forward_end=None, no_forecast_forward=False,
@@ -668,6 +750,163 @@ def cmd_certify_through(a):
     print(f"Certified {n} loaded period(s) through {a.year}-{a.month:02d}.")
 
 
+# ---------- guest access ----------
+DEFAULT_SERVICE_URL = "https://wrightbi-u3zy5zun5a-uc.a.run.app"
+GUEST_SECRET_NAME = "wrightbi-guest-tokens"
+GUEST_PROJECT = "capital-processor"
+GUEST_REGION = "us-central1"
+GUEST_SERVICE = "wrightbi"
+
+
+def _service_url(a):
+    import os
+    explicit = getattr(a, "url", None)
+    if explicit:
+        return explicit.rstrip("/")
+    env = os.environ.get("WRIGHTBI_SERVICE_URL")
+    if env:
+        return env.rstrip("/")
+    try:
+        configured = config.load().get("hosting", {}).get("service_url")
+    except FileNotFoundError:
+        configured = None
+    return (configured or DEFAULT_SERVICE_URL).rstrip("/")
+
+
+def _gcloud(args, stdin_text=None, check=True):
+    # On Windows gcloud is gcloud.cmd. CreateProcess only appends .exe, so the
+    # bare name raises WinError 2. shutil.which honors PATHEXT and finds it.
+    import shutil, subprocess
+    executable = shutil.which("gcloud")
+    if not executable:
+        raise SystemExit(
+            "gcloud was not found on PATH. Open a new shell after installing the "
+            "Google Cloud CLI, or run: gcloud auth login"
+        )
+    result = subprocess.run(
+        [executable, *args], input=stdin_text, capture_output=True, text=True
+    )
+    if check and result.returncode != 0:
+        raise SystemExit(
+            f"gcloud {' '.join(args)} failed ({result.returncode}): "
+            f"{(result.stderr or result.stdout).strip()}"
+        )
+    return result
+
+
+def _guest_table(entries):
+    from . import auth
+    today = auth.today()
+    if not entries:
+        return "No guest links have been issued."
+    lines = [f"{'Name':<28} {'Issued':<12} {'Expires':<12} Status"]
+    for record in sorted(entries, key=lambda r: (r["expires"], r["name"])):
+        expires = datetime.date.fromisoformat(record["expires"])
+        days = (expires - today).days
+        status = (f"expired {-days}d ago" if days < 0
+                  else "expires today" if days == 0
+                  else f"{days} days left")
+        lines.append(
+            f"{record['name'][:28]:<28} {record.get('issued') or '--':<12} "
+            f"{record['expires']:<12} {status}"
+        )
+    return "\n".join(lines)
+
+
+def cmd_guest_new(a):
+    from . import auth
+    entries = auth.read_store()
+    if any(record["name"].lower() == a.name.strip().lower() for record in entries):
+        raise SystemExit(
+            f"A guest link named {a.name!r} already exists. "
+            "Revoke it first or pick another name."
+        )
+    token = auth.mint()
+    record = auth.entry(a.name, token, days=a.days, note=a.note or "")
+    entries.append(record)
+    path = auth.write_store(entries)
+    link = auth.share_link(_service_url(a), token)
+    print(f"Guest link for {record['name']}, valid through {record['expires']}:")
+    print()
+    print(f"  {link}")
+    print()
+    print("Send that link and nothing else. The raw token is shown once and is")
+    print(f"not stored; only its hash is kept in {path}.")
+    print()
+    print("It does not work until it is published:")
+    print("  python -m wrightbi.cli guest-publish")
+
+
+def cmd_guest_list(a):
+    from . import auth
+    print(_guest_table(auth.read_store()))
+
+
+def cmd_guest_revoke(a):
+    from . import auth
+    entries = auth.read_store()
+    if a.expired:
+        keep = [r for r in entries if not auth.is_expired(r)]
+        removed = [r["name"] for r in entries if auth.is_expired(r)]
+    else:
+        if not a.name:
+            raise SystemExit("Pass --name or --expired.")
+        wanted = a.name.strip().lower()
+        keep = [r for r in entries if r["name"].lower() != wanted]
+        removed = [r["name"] for r in entries if r["name"].lower() == wanted]
+    if not removed:
+        raise SystemExit("Nothing matched. Run guest-list to see the issued links.")
+    auth.write_store(keep)
+    print(f"Removed: {', '.join(removed)}")
+    print("Access continues until you publish the shortened list:")
+    print("  python -m wrightbi.cli guest-publish")
+
+
+def cmd_guest_publish(a):
+    from . import auth
+    entries = auth.read_store()
+    live = [record for record in entries if not auth.is_expired(record)]
+    dropped = len(entries) - len(live)
+    payload = auth.serialize(live)
+    if a.dry_run:
+        print(payload)
+        return 0
+    service_account = f"wrightbi-dashboard@{a.project}.iam.gserviceaccount.com"
+    exists = _gcloud(
+        ["secrets", "describe", a.secret, "--project", a.project], check=False
+    ).returncode == 0
+    if not exists:
+        _gcloud(["secrets", "create", a.secret, "--project", a.project,
+                 "--replication-policy", "automatic", "--data-file", "-"],
+                stdin_text=payload)
+        _gcloud(["secrets", "add-iam-policy-binding", a.secret,
+                 "--project", a.project,
+                 "--member", f"serviceAccount:{service_account}",
+                 "--role", "roles/secretmanager.secretAccessor", "--quiet"])
+    else:
+        _gcloud(["secrets", "versions", "add", a.secret, "--project", a.project,
+                 "--data-file", "-"], stdin_text=payload)
+    version = _gcloud([
+        "secrets", "versions", "list", a.secret, "--project", a.project,
+        "--filter", "state=ENABLED", "--sort-by", "~createTime",
+        "--limit", "1", "--format", "value(name)",
+    ]).stdout.strip().split("/")[-1]
+    if not version:
+        raise SystemExit("No enabled guest token secret version was found.")
+    # Pinning the version forces a new Cloud Run revision. Adding a secret
+    # version alone would leave already-running instances on the old list, so
+    # a revoked link could keep working until the next cold start.
+    _gcloud(["run", "services", "update", a.service, "--project", a.project,
+             "--region", a.region,
+             "--update-secrets", f"{auth.ENV_VAR}={a.secret}:{version}",
+             "--quiet"])
+    print(f"Published {len(live)} live guest link(s) as {a.secret}:{version}.")
+    if dropped:
+        print(f"{dropped} expired entr(y/ies) were left out of the published list.")
+    print(_guest_table(live))
+    return 0
+
+
 def cmd_set_active_hotels(a):
     storage.init_db()
     tags = [tag.strip() for tag in a.site_tags.split(",") if tag.strip()]
@@ -722,6 +961,10 @@ def main(argv=None):
     s.add_argument("--site-tag", default=None)
     s.add_argument("--scenarios", default=None,
                    help="Comma-separated subset of actual,budget,forecast")
+    s.add_argument("--forecast-days", type=int, default=7,
+                   help="Only pull prior-day forecast snapshots for stay dates "
+                        "within this many days (older forecasts are superseded "
+                        "by actuals and are skipped)")
     s.add_argument("--forecast-forward-months", type=int, default=1,
                    help="Pull live forecast for future stay dates through the "
                         "end of this many months ahead (0 = rest of this month, "
@@ -787,6 +1030,9 @@ def main(argv=None):
     s.add_argument("--financial-end-month", type=int, choices=range(1, 13),
                    default=12)
     s.add_argument("--pace-days", type=int, default=180)
+    s.add_argument("--daily-days", type=int, default=7,
+                   help="Trailing nights to re-pull each refresh so "
+                        "late-posting hotels heal automatically")
     s.add_argument("--forecast-forward-months", type=int, default=1,
                    help="Pull live forecast for future stay dates through the "
                         "end of this many months ahead (default 1)")
@@ -835,6 +1081,31 @@ def main(argv=None):
     s.add_argument("--month", type=int, choices=range(1, 13), required=True)
     s.add_argument("--note", default=None)
     s.set_defaults(fn=cmd_certify_through)
+
+    s = sub.add_parser("guest-new", help="Mint a revocable, expiring view link")
+    s.add_argument("--name", required=True, help="Who it is for, so you can revoke it")
+    s.add_argument("--days", type=int, default=30, help="Days until it expires")
+    s.add_argument("--note", default=None)
+    s.add_argument("--url", default=None, help="Service URL override")
+    s.set_defaults(fn=cmd_guest_new)
+
+    s = sub.add_parser("guest-list", help="Show issued guest links and expiry")
+    s.set_defaults(fn=cmd_guest_list)
+
+    s = sub.add_parser("guest-revoke", help="Remove a guest link from the list")
+    s.add_argument("--name", default=None)
+    s.add_argument("--expired", action="store_true", help="Drop every expired link")
+    s.set_defaults(fn=cmd_guest_revoke)
+
+    s = sub.add_parser("guest-publish",
+                       help="Push the live guest list to Cloud Run (revocation)")
+    s.add_argument("--project", default=GUEST_PROJECT)
+    s.add_argument("--region", default=GUEST_REGION)
+    s.add_argument("--service", default=GUEST_SERVICE)
+    s.add_argument("--secret", default=GUEST_SECRET_NAME)
+    s.add_argument("--dry-run", action="store_true",
+                   help="Print the payload without touching the cloud")
+    s.set_defaults(fn=cmd_guest_publish)
 
     s = sub.add_parser("set-active-hotels")
     s.add_argument("--site-tags", required=True,

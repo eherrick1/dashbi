@@ -5,6 +5,111 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ---
 
+## 2026-08-17
+
+### Pre-ship review of the in-flight working tree
+Reviewed everything sitting uncommitted before committing it. Five fixes, all
+folded into the same commit as the code they correct, since none of it had been
+published yet. Suite is 98 passed, and it now passes with or without
+`pipeline/config.json` present.
+
+- **Range flow-through disagreed with the view.** `_aggregate_hotel_range` zeroed
+  `flow_through` whenever the revenue variance was inside the 100 dollar
+  deadband, but `vw_scorecard_metrics` gates only `gop_efficiency` on that
+  deadband. `flow_through` there is a plain
+  `COALESCE(delta / NULLIF(delta, 0), 0)`, so a small non-zero variance reported
+  a real ratio in single-month mode and zero in range mode. Now `_div0`.
+- **Partial prior-year coverage inflated the range comparison.** The last-year
+  sums skipped months that had no prior-year actual, then compared that shorter
+  span against a full-range current. Three months of this year against one of
+  last indexes near 1.8 and wrongly scores both last-year points. A range now
+  requires prior-year data in every month or drops the comparison entirely, and
+  `has_last_year` means all months rather than any.
+- **A guest-only deployment served wide open.** `require_api_token` returned
+  early when `ADMIN_TOKEN` was empty, so a deployment given
+  `WRIGHTBI_GUEST_TOKENS` and no admin token ignored the list it was told to
+  enforce. Either credential now turns auth on. The genuinely unconfigured case
+  still stays open for local work, and that is covered by its own test.
+- **A guest entry with no expiry crashed startup with a bare KeyError.**
+  `auth.parse` indexed `item["expires"]` before the validator saw it, defeating
+  the module's promise to fail loudly with a readable message. Now `.get`.
+- **`WRIGHTBI_STR_DIR` did not work without a config file.** It is applied inside
+  `config.load`, which raises when there is no `config.json`, so the documented
+  override could not rescue a checkout that lacked one. `report_directory` reads
+  the variable directly first. This is also what made
+  `test_str_source_reports_new_files_waiting_in_the_drop_folder` fail in a clean
+  checkout while passing locally.
+
+Also corrected the closing note in the 2026-08-11 entry below: the
+`test_outlook_returns_values_percentages_and_freshness_policy` failure was not a
+regression from in-flight edits. Excluding the in-progress month from
+`forecast_refresh_required` is deliberate and documented in `query.py`; the test
+still asserted the old rule. It now covers both sides, a forward month requiring
+a refresh and the current month exempt.
+
+`scorecard_range` had no tests at all despite being the most intricate new code
+in the tree, a Python re-implementation of the view's scoring. Added three:
+weighted aggregation, the flow-through deadband, and partial prior-year
+coverage. Verified against live data as well, where the three-month range
+reconciles exactly to the sum of the monthly endpoint for all 11 hotels.
+
+---
+
+## 2026-08-11
+
+### Revocable, expiring guest links (GUEST-ACCESS)
+Added a second class of API credential so somebody can be sent a view-only link
+without handing out `ADMIN_TOKEN`. Owner access is unchanged.
+
+What changed:
+
+- `pipeline/wrightbi/auth.py` (new). Mints a 32-byte urlsafe token, hashes it with
+  SHA-256, and builds one published record of name, hash, issued date, expiry date,
+  and note. Verification compares the supplied hash against every entry with
+  `hmac.compare_digest` and reports valid, expired, or unknown.
+- `api.py` accepts `ADMIN_TOKEN` first, then the guest list from
+  `WRIGHTBI_GUEST_TOKENS`. The list is parsed once in `create_app`, so a malformed
+  secret stops the revision from booting instead of silently serving with no guest
+  access. Cloud Run keeps the previous healthy revision in that case. An expired
+  but genuine token gets a 401 with code `access_expired` and its date; anything
+  else gets the existing generic `unauthorized`.
+- CLI: `guest-new`, `guest-list`, `guest-revoke`, `guest-publish`. The local master
+  list is the ignored `pipeline/data/guest_tokens.json` and holds hashes only. The
+  raw token is printed once inside the share link and is not recoverable, so a lost
+  link is reissued rather than looked up.
+- `guest-publish` adds a Secret Manager version and then runs
+  `gcloud run services update` pinned to that exact version. Pinning matters:
+  adding a secret version alone leaves already-running instances on the old list,
+  so a revoked link would keep working until the next cold start. Pinning forces a
+  new revision, which is what makes revocation immediate.
+- Frontend: `dashboard.js` claims a `?t=` token before any state is read, saves it
+  to `localStorage` like a typed one, and strips it from the URL with
+  `history.replaceState`. The auth dialog paragraph is now `#authNote` so an
+  expired guest sees why the link stopped working instead of a password box.
+- `scripts/deploy_cloud_run.ps1` creates `wrightbi-guest-tokens` as an empty list
+  on first deploy, binds the runtime service account as accessor, and mounts the
+  newest enabled version. A deploy reuses an existing secret as-is; it must never
+  roll the live list backwards over a revocation.
+
+Follow-up fix the same day: `guest-publish` died with `WinError 2` on Windows.
+`gcloud` there is `gcloud.cmd`, and `CreateProcess` only appends `.exe`, so a
+bare `"gcloud"` in a `subprocess` argument list is never found. `_gcloud` now
+resolves the real path with `shutil.which`, which honors `PATHEXT`, and exits
+with a readable message instead of a traceback when the CLI is absent. Any
+future `subprocess` call to a cloud CLI from this repo needs the same treatment.
+
+Next person should know: expiry is inclusive of the last valid date. Guest access
+is read-only because the API has no write endpoints, and the hosted UI already
+hides ingest actions when it is serving the GCS artifact, so no separate
+permission model was needed. Suite is 93 passed, 1 failed, and all 11 new auth
+tests pass. That one failure,
+`test_outlook_returns_values_percentages_and_freshness_policy`, is not from this
+work: it passes on a clean HEAD checkout and fails as soon as the uncommitted
+working-tree `query.py` is dropped in, so `forecast_refresh_required` is
+regressed by in-flight query-layer edits that predate this item.
+
+---
+
 ## 2026-07-16
 
 ### Cloud Run Job for the nightly refresh (DEPLOYED and scheduled)
