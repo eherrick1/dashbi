@@ -40,8 +40,12 @@ Wright.BI/
   sample.data/response.json     # saved ProfitSword sample for offline testing
   dax_measures.txt              # exported Power BI DAX (source of scorecard logic)
   HotelEffectivenessAPI.md      # working notes for the HE API
-  "Balanced Scorecard Complete V2 .pbix"  # legacy Power BI file (reference only)
 ```
+
+The legacy `Balanced Scorecard Complete V2 .pbix` was removed once Wright.BI
+replaced it. `dax_measures.txt` holds the exported measure logic and is what to
+read for scorecard provenance. The workbook itself remains in git history if it
+is ever needed again.
 
 ## Golden rules
 
