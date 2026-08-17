@@ -8,7 +8,15 @@ param(
     [string]$ServiceAccountName = "wrightbi-dashboard",
     [string]$AdminSecretName = "wrightbi-admin-token",
     [string]$GuestSecretName = "wrightbi-guest-tokens",
-    [string]$NightlyAt = "04:30"
+    [string]$NightlyAt = "04:30",
+    # Publishing the local database during a deploy was safe only while this
+    # laptop was the sole writer. The Cloud Run Job now refreshes and publishes
+    # nightly, so the hosted artifact is routinely newer than the local copy and
+    # an unconditional publish here would quietly roll production data back to
+    # whenever this machine last ran. Deploying code and shipping data are now
+    # separate acts: pass -PublishDatabase only when the local copy really is
+    # the one you want live (a manual STR load, for instance).
+    [switch]$PublishDatabase
 )
 
 $ErrorActionPreference = "Stop"
@@ -162,17 +170,24 @@ if ($LASTEXITCODE -ne 0 -or -not $guestVersionPath) {
 }
 $guestVersion = ($guestVersionPath -split '/')[-1]
 
-Push-Location $pipelineRoot
-try {
-    python -m wrightbi.cli publish-database `
-        --bucket $BucketName `
-        --object $ObjectName
-    if ($LASTEXITCODE -ne 0) {
-        throw "Database artifact publish failed with exit code $LASTEXITCODE"
+if ($PublishDatabase) {
+    Write-Output "Publishing the local database to gs://$BucketName/$ObjectName"
+    Push-Location $pipelineRoot
+    try {
+        python -m wrightbi.cli publish-database `
+            --bucket $BucketName `
+            --object $ObjectName
+        if ($LASTEXITCODE -ne 0) {
+            throw "Database artifact publish failed with exit code $LASTEXITCODE"
+        }
+    }
+    finally {
+        Pop-Location
     }
 }
-finally {
-    Pop-Location
+else {
+    Write-Output "Skipping database publish. The nightly Cloud Run Job owns the"
+    Write-Output "hosted artifact; pass -PublishDatabase to override with the local copy."
 }
 
 Push-Location $repoRoot

@@ -103,6 +103,45 @@ reconciles exactly to the sum of the monthly endpoint for all 11 hotels.
   restructured the same calendar tile branch into actual, forecast, and empty.
   The out-of-order tag now sits inside the actual branch. Not deployed.
 
+### Deployed, backfilled, and one footgun defused
+Live: service revision `wrightbi-00028-jht`, artifact generation
+`1786984020188057`, `origin/master` at `f7cd574`. Nightly Scheduler untouched
+and still ENABLED at 04:30 America/Chicago.
+
+- **Backfilled the whole history.** Hydrated the published artifact, re-ingested
+  `--scenarios actual` for each month from 2025-07 through 2026-08, and
+  republished. All 4,532 actual nights now carry a value, up from 77. Actuals
+  only: that is the scenario the statistic is trustworthy in, and window-replace
+  is scenario-scoped so budget and forecast rows were never touched. Ten seconds
+  per month, no row growth, `quick_check` ok, and no night where out-of-order
+  exceeds available rooms.
+- **The negative-value guard earned its place.** Across the full backfilled
+  history the actual scenario never goes below zero, while forecast holds 72
+  negative values ranging to -41. That is the split the query layer already
+  assumes. Anyone tempted to widen this to forecast should read those 72 rows
+  first.
+- **Portfolio signal worth noticing.** 12,956 out-of-order room nights since
+  2025-07, and PPK is 8,813 of them, peaking at 57 rooms of 124 in one night.
+  Monthly out-of-order roughly doubled between 2025 and 2026, from 550 to 800 a
+  month up to 1,200 to 1,550. HMB is a distant second at 1,896.
+- **`deploy_cloud_run.ps1` published the local database on every deploy.** That
+  was safe while the laptop was the only writer. It is not safe now: the Cloud
+  Run Job refreshes and publishes nightly, so the hosted artifact is routinely
+  newer, and an unconditional publish would roll production data back to
+  whenever this machine last ran. The publish is now behind an opt-in
+  `-PublishDatabase` switch and the script says which mode it took. This deploy
+  used `gcloud run deploy --source .` directly for that reason, omitting
+  `--set-env-vars` and `--set-secrets` so the admin and guest token wiring
+  carried forward untouched.
+- **Two process notes.** The job's first execution failed because runbook step 7
+  was read from a stale worktree copy that still mounted the config secret at
+  `/app/config.json`, which shadows the whole app directory. The corrected
+  `/config/config.json` form is in the current runbook and in blocker 2 of the
+  2026-07-16 entry below. Nothing was deployed from that failure and no data was
+  touched. Separately, Git Bash mangles `/tmp` and `/config` paths in gcloud
+  arguments exactly as blocker 5 describes, so every gcloud call here went
+  through PowerShell.
+
 ### Deploy sequencing, resolved
 - Asked to deploy mid-session and did not, because the branch was not
   self-consistent: the committed frontend called `/api/v1/daily/latest`,
