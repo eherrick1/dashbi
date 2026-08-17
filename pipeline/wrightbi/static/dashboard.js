@@ -441,11 +441,53 @@ async function loadDailyDrill() {
   }
 }
 
+// ProfitSword keeps available rooms at full inventory and posts out-of-order
+// rooms separately, so a tile only earns the tag when rooms are actually out.
+// Posted nights only: the forecast dataset returns negative I00636 values on
+// forward nights, so a forecast tile says nothing about inventory rather than
+// claiming zero. A null count means the night predates collection, which is
+// also not zero, and the month summary calls that out instead of the tiles.
+const outOfOrderRooms = (row) => {
+  const rooms = row.actual_out_of_order_rooms;
+  return rooms == null || !Number.isFinite(Number(rooms)) ? null : Number(rooms);
+};
+
+function outOfOrderTag(row) {
+  const rooms = outOfOrderRooms(row);
+  if (rooms == null || rooms <= 0) return null;
+  const tag = document.createElement("b");
+  tag.className = "daily-ooo";
+  tag.textContent = `${number(rooms)} OOO`;
+  const sellable = row.actual_sellable_rooms == null
+    ? "" : ` | ${number(row.actual_sellable_rooms)} sellable`;
+  const occupancy = row.actual_sellable_occupancy == null
+    ? "" : ` at ${percent(row.actual_sellable_occupancy)} occ`;
+  tag.title = `${number(rooms)} rooms out of order${sellable}${occupancy}`;
+  return tag;
+}
+
+// Summarizes posted nights only. A month still in the future has nothing to
+// report yet, which is different from a posted month missing the statistic.
+function outOfOrderMonthSummary(rows) {
+  const posted = rows.filter((row) => row.actual_occupied_rooms != null);
+  if (!posted.length) return "";
+  const loaded = posted.filter((row) => outOfOrderRooms(row) != null);
+  if (!loaded.length) return " | Out-of-order rooms not loaded for this month";
+  const total = loaded.reduce((sum, row) => sum + outOfOrderRooms(row), 0);
+  if (total <= 0) return " | No rooms out of order";
+  const peak = loaded.reduce((worst, row) =>
+    outOfOrderRooms(row) > outOfOrderRooms(worst) ? row : worst);
+  const peakDay = new Intl.DateTimeFormat("en", {month: "short", day: "numeric"}).format(parseIsoDate(peak.date));
+  return ` | Out of order: ${number(total)} room nights, avg ${number(total / loaded.length)}/night, ` +
+    `peak ${number(outOfOrderRooms(peak))} on ${peakDay}`;
+}
+
 function renderDailyDrill() {
   const monthDate = new Date(state.dailyDrillYear, state.dailyDrillMonth - 1, 1);
   const daysInMonth = new Date(state.dailyDrillYear, state.dailyDrillMonth, 0).getDate();
   const monthLabel = new Intl.DateTimeFormat("en", {month: "long", year: "numeric"}).format(monthDate);
-  el("dailyDrillPeriod").textContent = `${monthLabel} room performance`;
+  el("dailyDrillPeriod").textContent =
+    `${monthLabel} room performance${outOfOrderMonthSummary(state.dailyDrillRows)}`;
   const byDate = new Map(state.dailyDrillRows.map((row) => [row.date, row]));
   const todayText = localIsoDate(new Date());
   const cells = [];
@@ -468,6 +510,8 @@ function renderDailyDrill() {
     const dayLabel = document.createElement("strong"); dayLabel.textContent = String(day); card.append(dayLabel);
     if (hasActual) {
       const rooms = document.createElement("span"); rooms.textContent = `${number(row.actual_occupied_rooms)} rooms of ${number(row.actual_available_rooms)}`;
+      const outOfOrder = outOfOrderTag(row);
+      if (outOfOrder) rooms.append(" ", outOfOrder);
       const rate = document.createElement("span"); rate.textContent = `${percent(row.actual_occupancy)} occ | ${money2(row.actual_adr)} ADR`;
       const revenue = document.createElement("span"); revenue.textContent = `${currency(row.actual_rooms_revenue)} revenue`;
       const variance = document.createElement("small");

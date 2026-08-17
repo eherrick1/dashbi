@@ -53,7 +53,7 @@ is what lets sources, storage, and presentation be worked on independently.
 | `fact_guest_score` | ProfitSword GSS | site + year + month + metric | that 4-tuple (upsert) |
 | `fact_sales_pace` | ProfitSword SalesPaceRooms | site + as-of date + stay date + status | that 4-tuple; booking details are aggregated before storage |
 | `sales_pace_load` | pipeline control | site + as-of date + requested stay window | records complete snapshot coverage, including zero-row responses |
-| `fact_room_daily` | ProfitSword DailyExtended | site + date + scenario | that 3-tuple; scenario-scoped window replace |
+| `fact_room_daily` | ProfitSword DailyExtended | site + date + scenario | that 3-tuple; scenario-scoped window replace; `available_rooms` is full inventory and `out_of_order_rooms` is posted separately |
 | `dim_employee` | HE GetEmployees | location + employee | `he_location_id` + `eeid1` (upsert) |
 | `fact_labor` | HE GetLabor | shift/day detail | window-replace by location + date |
 | `fact_revenue` | HE GetRevenue | location + date + variable | window-replace |
@@ -105,11 +105,22 @@ hotel-workspace range reads; it does not change the fact grain.
 - `DailyExtended` uses `/PS-Handlers/api/DataPortalv3/DailyExtended` with ISO `BD`
   and `ED`, one `siteTag`, and the same scenario `dataSetID` values as monthly data.
   It returns the flat item-tag shape plus `date` and `asOfDate`. `fact_room_daily`
-  stores RMAVL stat as available rooms, RF0001 stat as occupied rooms, and TOTRMRV
-  amt as rooms revenue. Occupancy, ADR, and RevPAR are derived downstream. Actual
+  stores RMAVL stat as available rooms, RF0001 stat as occupied rooms, TOTRMRV
+  amt as rooms revenue, and I00636 stat as out-of-order rooms. Occupancy, ADR,
+  and RevPAR are derived downstream. Actual
   and budget use current pulls. Forecast uses a separate call for each stay date with
   `AsOfDate` set to the prior day, preserving the operating forecast that existed
   before the stay date actualized.
+- Available rooms (RMAVL) is full physical inventory and does not net out rooms
+  posted out of order, so sellable inventory is available minus out of order.
+  ProfitSword omits the tag entirely on days with none (the pipeline pulls with
+  `includeZeroes=N`), so the normalizer reads an absent tag as zero and reserves
+  NULL for rows loaded before this statistic was collected.
+- Only the actual scenario's I00636 is trustworthy. Budget does not carry it.
+  Forecast mirrors actual on a prior-day snapshot pull but returns negative
+  values on the forward forecast pass, where it acts as an adjustment line
+  rather than an inventory count, so the query layer reads actual only and
+  rejects a negative count. See DEVLOG 2026-08-17.
 
 ## Source: Hotel Effectiveness (labor, revenue, cleans, employees)
 

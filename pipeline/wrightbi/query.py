@@ -323,9 +323,24 @@ def _difference(current, comparison):
     return current - comparison
 
 
+def _has_column(con, table, column):
+    return any(row[1] == column for row in con.execute(f"PRAGMA table_info({table})"))
+
+
 def daily_pulse(start, end, hotel_id=None):
     """Return active hotel-day room results versus forecast and budget."""
-    sql = """
+    con = storage.connect(read_only=True)
+    try:
+        con.row_factory = sqlite3.Row
+        # The served artifact is downloaded read-only and never migrated here,
+        # so a snapshot published before out-of-order collection has no column
+        # yet. Select NULL for it instead of failing the whole daily view:
+        # callers already read NULL as "not loaded", not as zero rooms out.
+        out_of_order = (
+            "d.out_of_order_rooms"
+            if _has_column(con, "fact_room_daily", "out_of_order_rooms") else "NULL"
+        )
+        sql = f"""
         SELECT h.hotel_id, h.name AS hotel_name,
                h.profitsword_site_tag AS site_tag, d.date,
                MAX(CASE WHEN d.scenario = 'actual'
@@ -341,6 +356,8 @@ def daily_pulse(start, end, hotel_id=None):
                MAX(CASE WHEN d.scenario = 'forecast'
                    THEN d.occupied_rooms END) AS forecast_occupied_rooms,
                MAX(CASE WHEN d.scenario = 'actual'
+                   THEN {out_of_order} END) AS actual_out_of_order_rooms,
+               MAX(CASE WHEN d.scenario = 'actual'
                    THEN d.rooms_revenue END) AS actual_rooms_revenue,
                MAX(CASE WHEN d.scenario = 'budget'
                    THEN d.rooms_revenue END) AS budget_rooms_revenue,
@@ -355,19 +372,16 @@ def daily_pulse(start, end, hotel_id=None):
         FROM fact_room_daily AS d
         JOIN dim_hotel AS h ON h.hotel_id = d.hotel_id
         WHERE h.is_active = 1 AND d.date BETWEEN ? AND ?
-    """
-    params = [start, end]
-    if hotel_id is not None:
-        sql += " AND h.hotel_id = ?"
-        params.append(hotel_id)
-    sql += """
-        GROUP BY h.hotel_id, h.name, h.profitsword_site_tag, d.date
-        ORDER BY d.date, h.name, h.hotel_id
-    """
+        """
+        params = [start, end]
+        if hotel_id is not None:
+            sql += " AND h.hotel_id = ?"
+            params.append(hotel_id)
+        sql += """
+            GROUP BY h.hotel_id, h.name, h.profitsword_site_tag, d.date
+            ORDER BY d.date, h.name, h.hotel_id
+        """
 
-    con = storage.connect(read_only=True)
-    con.row_factory = sqlite3.Row
-    try:
         rows = []
         for source in con.execute(sql, params).fetchall():
             row = dict(source)
@@ -389,6 +403,23 @@ def daily_pulse(start, end, hotel_id=None):
                 row[f"{metric}_vs_budget"] = _difference(
                     actual, row[f"budget_{metric}"]
                 )
+            # ProfitSword posts out-of-order rooms as its own daily statistic
+            # and leaves available_rooms at full inventory, so sellable rooms
+            # net the two. Actual only: budgets do not plan rooms out of order,
+            # and the forecast dataset returns negative I00636 values on forward
+            # nights (observed -24 to -38 at site 054), so it is an adjustment
+            # line there rather than an inventory count. A negative count is
+            # therefore rejected outright: it would inflate sellable rooms above
+            # physical inventory. NULL means the night predates collection.
+            out_of_order = row["actual_out_of_order_rooms"]
+            if out_of_order is not None and out_of_order < 0:
+                out_of_order = row["actual_out_of_order_rooms"] = None
+            sellable = _difference(row["actual_available_rooms"], out_of_order)
+            row["actual_sellable_rooms"] = sellable
+            row["actual_sellable_occupancy"] = _ratio(
+                row["actual_occupied_rooms"],
+                sellable if sellable and sellable > 0 else None,
+            )
             rows.append(row)
         return rows
     finally:

@@ -100,6 +100,7 @@ def daily_room_rows(records, scenario, source="profitsword_daily"):
         "RMAVL": ("available_rooms", "stat"),
         "RF0001": ("occupied_rooms", "stat"),
         "TOTRMRV": ("rooms_revenue", "amt"),
+        "I00636": ("out_of_order_rooms", "stat"),
     }
     grouped = {}
     for record in records:
@@ -124,6 +125,11 @@ def daily_room_rows(records, scenario, source="profitsword_daily"):
                 "available_rooms": None,
                 "occupied_rooms": None,
                 "rooms_revenue": None,
+                # ProfitSword omits I00636 on days with nothing out of order
+                # when includeZeroes is N, so an absent tag means zero rather
+                # than unknown. NULL is reserved for rows loaded before this
+                # statistic was collected.
+                "out_of_order_rooms": 0.0,
                 "source_as_of": _s(record.get("asOfDate")),
                 "source": source,
             }

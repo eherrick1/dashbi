@@ -172,7 +172,7 @@ class ProfitSwordRequestTest(unittest.TestCase):
             "access_token": "secret-token", "AsOfDate": "2026-07-13",
         }, kwargs["params"])
 
-    def test_daily_normalization_uses_three_base_tags(self):
+    def test_daily_normalization_uses_four_base_tags(self):
         adapter = profitsword.ProfitSword(adapter_config())
         common = {
             "siteTag": "079", "siteName": "Test Hotel",
@@ -182,6 +182,7 @@ class ProfitSwordRequestTest(unittest.TestCase):
             {**common, "itemTag": "RMAVL", "stat": 124, "amt": 0},
             {**common, "itemTag": "RF0001", "stat": 100, "amt": 12000},
             {**common, "itemTag": "TOTRMRV", "stat": 100, "amt": 12000},
+            {**common, "itemTag": "I00636", "stat": 35, "amt": 0},
             {**common, "itemTag": "IGNORED", "stat": 999, "amt": 999},
         ], "actual")
 
@@ -190,10 +191,24 @@ class ProfitSwordRequestTest(unittest.TestCase):
             "site_tag": "079", "site_name": "Test Hotel",
             "date": "2026-07-14", "scenario": "actual",
             "available_rooms": 124.0, "occupied_rooms": 100.0,
-            "rooms_revenue": 12000.0,
+            "rooms_revenue": 12000.0, "out_of_order_rooms": 35.0,
             "source_as_of": "Jul 15 2026 12:19PM",
             "source": "profitsword_daily",
         }, rows[0])
+
+    def test_daily_normalization_reads_a_missing_out_of_order_tag_as_zero(self):
+        """includeZeroes=N drops I00636 on days with nothing out of order."""
+        adapter = profitsword.ProfitSword(adapter_config())
+        common = {
+            "siteTag": "079", "siteName": "Test Hotel",
+            "date": "2026-07-14T00:00:00", "asOfDate": "Jul 15 2026 12:19PM",
+        }
+        rows = adapter.normalize_daily([
+            {**common, "itemTag": "RMAVL", "stat": 124, "amt": 0},
+            {**common, "itemTag": "RF0001", "stat": 100, "amt": 12000},
+        ], "actual")
+
+        self.assertEqual(0.0, rows[0]["out_of_order_rooms"])
 
 
 if __name__ == "__main__":

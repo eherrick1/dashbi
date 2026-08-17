@@ -118,10 +118,13 @@ CREATE INDEX IF NOT EXISTS ix_pace_load_snapshot
 
 -- ProfitSword DailyExtended room statistics. Grain: site + date + scenario.
 -- Occupancy, ADR, and RevPAR are derived in the query layer from these base facts.
+-- available_rooms is full physical inventory: it does not net out
+-- out_of_order_rooms, so sellable inventory is the difference of the two.
 CREATE TABLE IF NOT EXISTS fact_room_daily (
     hotel_id INTEGER, site_tag TEXT, date TEXT,
     scenario TEXT NOT NULL CHECK(scenario IN ('actual', 'budget', 'forecast')),
     available_rooms REAL, occupied_rooms REAL, rooms_revenue REAL,
+    out_of_order_rooms REAL,
     source_as_of TEXT,
     source TEXT DEFAULT 'profitsword_daily', loaded_at TEXT,
     PRIMARY KEY (site_tag, date, scenario)
@@ -212,6 +215,11 @@ def init_db():
     columns = {row[1] for row in con.execute("PRAGMA table_info(dim_hotel)")}
     if "is_active" not in columns:
         con.execute("ALTER TABLE dim_hotel ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
+    # Daily rows loaded before out-of-order collection stay NULL, which the
+    # query layer reports as unknown rather than as zero rooms out of order.
+    daily_columns = {row[1] for row in con.execute("PRAGMA table_info(fact_room_daily)")}
+    if "out_of_order_rooms" not in daily_columns:
+        con.execute("ALTER TABLE fact_room_daily ADD COLUMN out_of_order_rooms REAL")
     # Migrate fact_market created before the ytd grain existed (CHECK rebuild).
     market_sql = con.execute("""
         SELECT sql FROM sqlite_master WHERE type='table' AND name='fact_market'
@@ -436,12 +444,13 @@ def replace_room_daily(site_tag, start, end, scenario, rows):
                 INSERT INTO fact_room_daily
                   (hotel_id, site_tag, date, scenario,
                    available_rooms, occupied_rooms, rooms_revenue,
-                   source_as_of, source, loaded_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?)
+                   out_of_order_rooms, source_as_of, source, loaded_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)
             """, (
                 hotel_id, row["site_tag"], row["date"], row["scenario"],
                 row["available_rooms"], row["occupied_rooms"],
-                row["rooms_revenue"], row["source_as_of"], row["source"], now,
+                row["rooms_revenue"], row.get("out_of_order_rooms"),
+                row["source_as_of"], row["source"], now,
             ))
             n += 1
         con.commit()

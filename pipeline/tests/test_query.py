@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import tempfile
 import unittest
 from unittest import mock
@@ -25,11 +26,12 @@ def financial_row(year, scenario, tag, amt=None, stat=None, site_tag="079", mont
 
 
 def daily_row(scenario, available, occupied, revenue, date="2026-07-14",
-              site_tag="079"):
+              site_tag="079", out_of_order=None):
     return {
         "site_tag": site_tag, "site_name": f"Test Hotel {site_tag}", "date": date,
         "scenario": scenario, "available_rooms": available,
         "occupied_rooms": occupied, "rooms_revenue": revenue,
+        "out_of_order_rooms": out_of_order,
         "source_as_of": "Jul 15 2026 12:19PM", "source": "test_daily",
     }
 
@@ -417,6 +419,63 @@ class ScorecardQueryTest(unittest.TestCase):
         self.assertEqual(1, partial["posted"])
         self.assertEqual(2, partial["active"])
         self.assertFalse(partial["complete"])
+    def test_daily_pulse_nets_out_of_order_rooms_into_sellable_inventory(self):
+        day = "2026-07-14"
+        storage.replace_room_daily("079", day, day, "actual", [
+            daily_row("actual", 124, 80, 8000, out_of_order=35),
+        ])
+
+        row = query.daily_pulse(day, day)[0]
+        self.assertEqual(35, row["actual_out_of_order_rooms"])
+        self.assertEqual(89, row["actual_sellable_rooms"])
+        # Occupancy stays on full inventory; sellable occupancy is the extra
+        # read, so an out-of-order night is not mistaken for weak demand.
+        self.assertAlmostEqual(80 / 124, row["actual_occupancy"])
+        self.assertAlmostEqual(80 / 89, row["actual_sellable_occupancy"])
+
+    def test_daily_pulse_rejects_a_negative_out_of_order_count(self):
+        """ProfitSword returns negative I00636 on forward forecast nights, where
+        it is an adjustment line rather than an inventory count. Subtracting it
+        would report more sellable rooms than the hotel physically has."""
+        day = "2026-07-14"
+        storage.replace_room_daily("079", day, day, "actual", [
+            daily_row("actual", 124, 80, 8000, out_of_order=-38),
+        ])
+
+        row = query.daily_pulse(day, day)[0]
+        self.assertIsNone(row["actual_out_of_order_rooms"])
+        self.assertIsNone(row["actual_sellable_rooms"])
+        self.assertIsNone(row["actual_sellable_occupancy"])
+
+    def test_daily_pulse_reports_uncollected_out_of_order_rooms_as_unknown(self):
+        """Rows loaded before I00636 collection must not read as zero."""
+        day = "2026-07-14"
+        storage.replace_room_daily("079", day, day, "actual", [
+            daily_row("actual", 124, 80, 8000),
+        ])
+
+        row = query.daily_pulse(day, day)[0]
+        self.assertIsNone(row["actual_out_of_order_rooms"])
+        self.assertIsNone(row["actual_sellable_rooms"])
+        self.assertIsNone(row["actual_sellable_occupancy"])
+
+    @unittest.skipIf(sqlite3.sqlite_version_info < (3, 35),
+                     "ALTER TABLE DROP COLUMN needs SQLite 3.35")
+    def test_daily_pulse_survives_an_artifact_without_the_out_of_order_column(self):
+        """Served artifacts are read-only and never migrated in the web app."""
+        day = "2026-07-14"
+        storage.replace_room_daily("079", day, day, "actual", [
+            daily_row("actual", 124, 80, 8000, out_of_order=35),
+        ])
+        con = storage.connect()
+        con.execute("ALTER TABLE fact_room_daily DROP COLUMN out_of_order_rooms")
+        con.commit()
+        con.close()
+
+        row = query.daily_pulse(day, day)[0]
+        self.assertEqual(80, row["actual_occupied_rooms"])
+        self.assertIsNone(row["actual_out_of_order_rooms"])
+        self.assertIsNone(row["actual_sellable_rooms"])
 
     def test_cpor_catalog_and_weighted_multi_month_range(self):
         rows = []

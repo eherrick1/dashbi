@@ -53,6 +53,71 @@ weighted aggregation, the flow-through deadband, and partial prior-year
 coverage. Verified against live data as well, where the three-month range
 reconciles exactly to the sum of the monthly endpoint for all 11 hotels.
 
+### Out-of-order rooms on the Daily pulse calendar
+- **What changed.** DailyExtended item tag `I00636` (Out of Order Rooms #) now
+  ingests into a new `fact_room_daily.out_of_order_rooms` column. `daily_pulse`
+  returns `actual_out_of_order_rooms` and derives `actual_sellable_rooms` and
+  `actual_sellable_occupancy`. Each hotel calendar tile shows a small amber
+  "N OOO" tag on the rooms line, with a hover title giving sellable rooms and
+  sellable occupancy. The dialog header line carries the month total, nightly
+  average, and peak night.
+- **Why.** `available_rooms` (RMAVL) is full physical inventory and does not net
+  out rooms posted out of order, so the calendar was reporting occupancy against
+  rooms that could not be sold. PPK - Four Points Memphis East ran 1,176
+  out-of-order room nights in July 2026 against 3,844 available, which is the
+  difference between a 30 percent month and a 42 percent month on sellable
+  rooms. Without the count, that reads as a demand problem.
+- **Data notes for the next person.** Only the actual scenario is trustworthy.
+  Budget returns nothing, because budgets do not plan rooms out of order. The
+  pipeline pulls with `includeZeroes=N`, so ProfitSword omits the tag entirely
+  on days with nothing out of order. The normalizer therefore reads an absent
+  tag as 0.0 and reserves NULL for rows loaded before collection started. The UI
+  respects that split: NULL months say "Out-of-order rooms not loaded for this
+  month" instead of claiming zero. Verified the daily sum reconciles exactly to
+  the monthly P&L stat (PPK July 2026: 1,176 both ways).
+- **Do not trust forecast I00636.** On a snapshot pull for a past stay date the
+  forecast dataset mirrors actual, which looks usable. On the forward forecast
+  pass it returns negative values (observed -24 to -38 at site 054 for August
+  2026), so on forward nights it behaves as an adjustment line rather than an
+  inventory count. Carrying it onto forecast tiles was tried and reverted: it
+  produced 124 - (-38) = 162 sellable rooms at a 124-room hotel. `daily_pulse`
+  now rejects a negative count outright, and forecast tiles say nothing about
+  inventory rather than claiming zero. A regression test covers the negative
+  case. Anyone extending this to forward nights needs a different source.
+- **Calendar states.** Posted night with rooms out shows the tag. Posted month
+  with no rooms out says "No rooms out of order". Posted month with no statistic
+  says "not loaded for this month". A month still in the future says nothing at
+  all, because a forward month is not a collection gap. All four verified live.
+- **Deployment gotcha.** The web app serves a read-only GCS artifact and never
+  calls `init_db()`, so it does not migrate. Deploying the image before the
+  refresh job republishes would otherwise break the entire Daily pulse view with
+  "no such column". `daily_pulse` now probes `PRAGMA table_info` and selects
+  NULL when the column is absent, so an old artifact degrades to "not loaded"
+  instead of failing. A regression test covers it.
+- **Owner step left.** History is not backfilled. Re-run
+  `python -m wrightbi.cli ingest-profitsword-daily --start ... --end ...`
+  (31-day maximum per call) across 2025-07-01 to date, then publish. Verified in
+  a scratch copy of the live database, not in `pipeline/data/wrightbi.db`.
+- **Rebased onto `deploy/cloud-run-nightly-refresh`.** This work started from
+  `master` at 2354252 and was four commits behind, including `4a32a2a`, which
+  restructured the same calendar tile branch into actual, forecast, and empty.
+  The out-of-order tag now sits inside the actual branch. Not deployed.
+
+### Deploy sequencing, resolved
+- Asked to deploy mid-session and did not, because the branch was not
+  self-consistent: the committed frontend called `/api/v1/daily/latest`,
+  which existed only in the owner's uncommitted `api.py`, and roughly 688
+  uncommitted lines sat alongside it. `deploy --source .` ships the working
+  directory, so any deploy would have dropped that work.
+- Resolved by reviewing and committing the in-flight tree first. Both
+  concerns are gone: the route ships with its caller, and nothing of
+  substance is left uncommitted.
+- Deploying this needs two images, not one. The web service carries the
+  query and calendar changes; the Cloud Run Job (`Dockerfile.job`, runbook
+  steps 6 and 7) carries the ingest changes. Without the job, the
+  out-of-order column is never populated going forward and every month
+  reads as not loaded no matter what the web service is running.
+
 ---
 
 ## 2026-08-11

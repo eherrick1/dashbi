@@ -219,6 +219,18 @@ not an agent task.
   and a live browser confirms STR Data, cadence controls, report view, trend
   labels, and period-aware hotel KPIs.
 
+### DAILY-OOO - Out-of-order rooms on the daily calendar - DONE 2026-08-17
+- **Goal:** show how many rooms were out of order on the Daily pulse hotel
+  calendar, so a weak occupancy night is not misread as weak demand when a
+  chunk of the hotel was unsellable.
+- **Done when:** DailyExtended ingests I00636, the daily API exposes the count
+  plus sellable rooms and sellable occupancy, and each calendar tile carries the
+  count with a month total in the dialog header.
+- **Owner step left:** backfill history with
+  `python -m wrightbi.cli ingest-profitsword-daily` per month from 2025-07-01,
+  then publish. Until a month is re-ingested the header reads "Out-of-order
+  rooms not loaded for this month" rather than claiming zero.
+
 ### STR-V6-HANDOFF - Consolidate the deployed STR checkpoint - DONE 2026-07-16
 - **Goal:** give the next agent one complete inventory of behavior, files,
   deployment evidence, validation, source-control state, and remaining work.
