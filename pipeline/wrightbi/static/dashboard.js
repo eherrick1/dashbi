@@ -987,6 +987,114 @@ function scoreCell(metric, row) {
   return td;
 }
 
+// Portfolio totals: dollars and rooms are summed, margins/CPORs/indices are
+// recomputed from those sums (weighted, never an average of averages), and the
+// non-additive market and guest metrics are averaged across the properties that
+// reported them. The 0-11 flags are then re-derived with the same thresholds the
+// server uses, so the totals row reads exactly like a property row.
+function portfolioRow(rows) {
+  if (!rows.length) return null;
+  const sum = (key) => rows.reduce((total, row) => total + (Number(row[key]) || 0), 0);
+  // A last-year comparison only counts when every property has one. Summing the
+  // properties that do against a full-portfolio current would compare part of
+  // last year with all of this one.
+  const fullLastYear = rows.every((row) => Number(row.has_last_year) === 1);
+  const sumLastYear = (key) => (fullLastYear ? sum(key) : null);
+  const div0 = (numerator, denominator) => (numerator == null || !denominator ? 0 : numerator / denominator);
+  const avg = (key) => {
+    const values = rows.map((row) => row[key]).filter((value) => value != null).map(Number);
+    return values.length ? values.reduce((total, value) => total + value, 0) / values.length : null;
+  };
+
+  const currentRevenue = sum("current_revenue");
+  const budgetRevenue = sum("budget_revenue");
+  const lastYearRevenue = sumLastYear("last_year_revenue");
+  const currentGop = sum("current_gop");
+  const budgetGop = sum("budget_gop");
+  const lastYearGop = sumLastYear("last_year_gop");
+  const currentRooms = sum("current_occupied_rooms");
+  const budgetRooms = sum("budget_occupied_rooms");
+  const lastYearRooms = sumLastYear("last_year_occupied_rooms");
+  const currentLabor = sum("current_rooms_labor");
+  const budgetLabor = sum("budget_rooms_labor");
+  const lastYearLabor = sumLastYear("last_year_rooms_labor");
+
+  const currentGopMargin = div0(currentGop, currentRevenue);
+  const budgetGopMargin = div0(budgetGop, budgetRevenue);
+  const lastYearGopMargin = fullLastYear ? div0(lastYearGop, lastYearRevenue) : null;
+  const currentLaborCpor = div0(currentLabor, currentRooms);
+  const budgetLaborCpor = div0(budgetLabor, budgetRooms);
+  const lastYearLaborCpor = fullLastYear ? div0(lastYearLabor, lastYearRooms) : null;
+
+  const laborIndex = (comparison) => (
+    !comparison || !currentLaborCpor ? null : comparison / currentLaborCpor
+  );
+  const revenueDelta = currentRevenue - budgetRevenue;
+  const gopDelta = currentGop - budgetGop;
+  // Same 100 dollar deadband and sign handling as vw_scorecard_metrics.
+  const gopEfficiency = Math.abs(revenueDelta) < 100 ? null
+    : (revenueDelta > 0 ? gopDelta / revenueDelta : 1 - (gopDelta / revenueDelta));
+
+  const revparIndex = avg("revpar_index");
+  const revparChange = avg("revpar_index_change");
+  const intent = avg("intent_to_recommend_score");
+  const stay = avg("stay_score");
+  const flag = (value, threshold) => (value != null && value >= threshold ? 1 : 0);
+
+  const totals = {
+    hotel_name: "Portfolio total",
+    current_revenue: currentRevenue,
+    budget_revenue: budgetRevenue,
+    current_gop: currentGop,
+    current_gop_margin: currentGopMargin,
+    budget_gop_margin: budgetGopMargin,
+    last_year_gop_margin: lastYearGopMargin,
+    revenue_vs_budget_index: div0(currentRevenue, budgetRevenue),
+    revenue_vs_last_year_index: fullLastYear ? div0(currentRevenue, lastYearRevenue) : null,
+    rooms_labor_cpor_vs_budget_amount: budgetLaborCpor - currentLaborCpor,
+    rooms_labor_cpor_vs_last_year_amount: fullLastYear ? lastYearLaborCpor - currentLaborCpor : null,
+    gop_efficiency: gopEfficiency,
+    revpar_index: revparIndex,
+    revpar_index_change: revparChange,
+    intent_to_recommend_score: intent,
+    stay_score: stay,
+  };
+  totals.score_revenue_vs_budget = flag(totals.revenue_vs_budget_index, 1);
+  totals.score_revenue_vs_last_year = flag(totals.revenue_vs_last_year_index, 1);
+  totals.score_gop_vs_budget = flag(div0(currentGopMargin, budgetGopMargin), 1);
+  totals.score_gop_vs_last_year = flag(fullLastYear ? div0(currentGopMargin, lastYearGopMargin) : null, 1);
+  totals.score_labor_vs_budget = flag(laborIndex(budgetLaborCpor), 0.001);
+  totals.score_labor_vs_last_year = flag(laborIndex(lastYearLaborCpor), 0.001);
+  totals.score_gop_efficiency = flag(gopEfficiency, 0.5);
+  totals.score_revpar_index = flag(revparIndex, 100);
+  totals.score_revpar_change = flag(revparChange, 0.001);
+  totals.score_intent_to_recommend = flag(intent, 70);
+  totals.score_stay = flag(stay, 80);
+  totals.overall_score = scorecardMetrics.reduce((total, metric) => total + Number(metric.flag(totals)), 0);
+  return totals;
+}
+
+function renderScorecardTotals(rows) {
+  const foot = el("tableFoot");
+  // A single property is already its own total, so the row would only repeat it.
+  const totals = rows.length > 1 ? portfolioRow(rows) : null;
+  if (!totals) {
+    foot.replaceChildren();
+    return;
+  }
+  const tr = document.createElement("tr");
+  const labelTd = document.createElement("td");
+  labelTd.textContent = `Portfolio total (${rows.length})`;
+  tr.append(labelTd);
+  const scoreTd = document.createElement("td");
+  cellContent(scoreTd, totals.overall_score, "score");
+  const met = rows.reduce((total, row) => total + (Number(row.overall_score) || 0), 0);
+  scoreTd.title = `Portfolio scored on combined results. Properties met ${met} of ${rows.length * 11} targets.`;
+  tr.append(scoreTd);
+  scorecardMetrics.forEach((metric) => tr.append(scoreCell(metric, totals)));
+  foot.replaceChildren(tr);
+}
+
 function renderTable() {
   const config = columns[state.view];
   el("tableTitle").textContent = state.view === "labor" ? "Rooms labor" : state.view === "cpor" ? "CPOR" : state.view === "data" ? "Source data" : "Scorecard";
@@ -1022,7 +1130,9 @@ function renderTable() {
       scorecardMetrics.forEach((metric) => tr.append(scoreCell(metric, row)));
       return tr;
     }));
+    renderScorecardTotals(rows);
   } else {
+    el("tableFoot").replaceChildren();
     head.replaceChildren(...config.map(([label]) => {
       const th = document.createElement("th"); th.scope = "col"; th.textContent = label; return th;
     }));
