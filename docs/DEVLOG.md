@@ -5,6 +5,46 @@ factual: what changed, why, and anything the next person needs to know. No em da
 
 ---
 
+## 2026-08-27
+
+### STR star report for week ending 2026-08-22 loaded and published
+Operational run, no code change. Loaded `WrightInvestmentsInc_20260816.xlsx`
+(the only file in the drop folder not already audited) and published the
+artifact. Live now: generation `1787858266957579`, `readyz` ok.
+
+- **Hydrate before publishing a local STR load.** The local database had not
+  been touched since its 2026-08-21 publish, while the nightly cloud job had
+  moved the GCS artifact on six days of financials, GSS, daily, and pace.
+  Publishing the local copy straight up would have rolled the live site back to
+  the 21st. Ran `hydrate-database` first, then `ingest-str-dir --only-new`, then
+  `publish-database`. `publish_database` has no staleness guard of its own, so
+  this ordering is the only thing preventing that regression. Anyone loading STR
+  by hand should treat hydrate as step one, not an optional step.
+- **The star passwords live in `pipeline/.env`, not `config.json`.** The values
+  in `config.json` are stale and no longer decrypt any weekly file, including
+  ones that loaded fine in August. `config.load` reads `.env` from the pipeline
+  directory of the checkout it is running in, so a git worktree has no `.env`
+  and silently falls back to the stale config values. The failure looks exactly
+  like STR rotating the password: `InvalidKeyError: The file could not be
+  decrypted with this password` on every file. If a load fails that way, check
+  which checkout you are in before assuming the password changed. Worth
+  removing the dead `str.weekly_password` and `str.monthly_password` keys from
+  `config.json` so there is one source of truth.
+- **Data notes.** 21 rows, `fact_market` 1586 to 1607, week and MTD grains both
+  ending 2026-08-22. The weekly file is named for the Sunday, so `_20260816`
+  carries the week ending the 22nd. Ten hotels in the week rather than eleven:
+  LKP - Grand Adirondack is absent, which is its existing pattern in the star
+  file (it also missed 07-18 through 08-08) and not something this load caused.
+- **Backup.** Pre-hydrate copy of the local database saved as
+  `pipeline/data/wrightbi.db.bak-before-str-20260827`. Prior GCS generation
+  `1787823398010676` is still available through object versioning if a rollback
+  is needed.
+- **Still missing.** The drop folder has nothing for the week ending 2026-08-29
+  yet, and no August monthly file. Both are expected later, so the dashboard is
+  current as of the 22nd rather than fully caught up to today.
+
+---
+
 ## 2026-08-17
 
 ### Pre-ship review of the in-flight working tree
